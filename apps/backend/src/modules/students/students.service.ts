@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { type AttendanceRecord, type Prisma, PrismaClient } from '@prisma/client';
 import { PrismaTenantService } from '../../database/prisma/prisma-tenant.service';
 import type {
   AttendanceDecision,
@@ -12,6 +12,7 @@ import type {
   BleEvidence,
 } from '../attendance/attendance.domain';
 import { decideAttendance } from '../attendance/attendance-decision.engine';
+import { lockAttendanceSession } from '../attendance/attendance-session-lock';
 import { BleTestConfig } from '../attendance/ble-test.config';
 import { verifyBleC6Token } from '../attendance/ble-c6-verifier';
 import {
@@ -57,6 +58,16 @@ type AttendanceScanBody = StudentQuery &
     faceShard?: string;
     mobileFaceSessionId?: string;
   };
+
+type AttendanceAttemptData = Omit<
+  Prisma.AttendanceRecordUncheckedCreateInput,
+  'id' | 'sessionId' | 'studentId' | 'scanAttempts'
+>;
+
+type AttendanceAttemptResult =
+  | { outcome: 'closed'; decision: AttendanceDecision }
+  | { outcome: 'duplicate' }
+  | { outcome: 'saved' | 'replayed'; record: AttendanceRecord };
 
 type StudentRecord = NonNullable<
   Awaited<ReturnType<StudentsService['findStudent']>>
@@ -416,26 +427,8 @@ export class StudentsService {
     }
 
     const now = new Date();
-    const openedAt = session.openedAt ? new Date(session.openedAt) : null;
-    const closesAt = session.closesAt ? new Date(session.closesAt) : null;
-    const canScan =
-      session.status === 'open' &&
-      (!openedAt || openedAt.getTime() <= now.getTime()) &&
-      (!closesAt || closesAt.getTime() >= now.getTime());
-
-    if (!canScan) {
-      const message =
-        openedAt && openedAt.getTime() > now.getTime()
-          ? 'Phiên điểm danh chưa mở'
-          : 'Phiên điểm danh đã đóng';
-      return this.buildAttendanceDecision(
-        'rejected_session_closed',
-        null,
-        now,
-        message,
-        false,
-      );
-    }
+    const closed = this.attendanceWindowRejection(session, now);
+    if (closed) return closed;
 
     const mobileFaceSessionId = body.mobileFaceSessionId?.trim();
     const usingMobileFace = Boolean(mobileFaceSessionId);
@@ -491,11 +484,9 @@ export class StudentsService {
         ? null
         : 'INVALID_EVIDENCE');
     if (evidenceFailure) {
-      const nextAttempts = (currentRecord?.scanAttempts ?? 0) + 1;
       const flaggedData = this.buildFlaggedRecordData(
         body,
         evidenceFailure,
-        nextAttempts,
       );
       const saveResult = await this.saveAttendanceAttempt(
         context,
@@ -511,7 +502,8 @@ export class StudentsService {
         );
       }
 
-      if (saveResult.duplicate) {
+      if (saveResult.outcome === 'closed') return saveResult.decision;
+      if (saveResult.outcome === 'duplicate') {
         return this.buildAttendanceDecision(
           'rejected_duplicate',
           null,
@@ -599,7 +591,6 @@ export class StudentsService {
             : null;
     }
 
-    const nextAttempts = (currentRecord?.scanAttempts ?? 0) + 1;
     const sessionStart = new Date(session.attendanceDate);
     const lateThreshold = session.lateAt
       ? new Date(session.lateAt)
@@ -620,7 +611,6 @@ export class StudentsService {
             evidence: this.buildEvidenceJson(body),
             decisionReason: null,
             checkInAt: now,
-            scanAttempts: nextAttempts,
             lastFailureReason: null,
           }
         : {
@@ -635,38 +625,13 @@ export class StudentsService {
             evidence: this.buildEvidenceJson(body),
             decisionReason: 'FACE_VERIFICATION_FAILED',
             checkInAt: null,
-            scanAttempts: nextAttempts,
             lastFailureReason: 'FACE_VERIFICATION_FAILED',
           };
     const saveResult = await this.saveAttendanceAttempt(
       context,
       session.id,
       recordData,
-    );
-
-    if (!usingMobileFace) {
-      await this.faceAuth.deleteSession(
-        faceShard!,
-        faceSessionId,
-        faceSessionToken!,
-      );
-    }
-
-    if (saveResult.duplicate) {
-      return this.buildAttendanceDecision(
-        'rejected_duplicate',
-        null,
-        now,
-        'Sinh viên đã điểm danh trong phiên này',
-        false,
-      );
-    }
-
-    const savedRecord = saveResult.record;
-    await context.prisma.studentNotification.create({
-      data: {
-        studentId: context.student.id,
-        sessionId: session.id,
+      {
         title:
           outcome === 'success'
             ? `Điểm danh thành công cho ${session.schedule.course.code}`
@@ -677,9 +642,39 @@ export class StudentsService {
             : 'Hệ thống chưa nhận diện được khuôn mặt. Bạn có thể thử lại khi phiên điểm danh vẫn mở.',
         type:
           outcome === 'success' ? 'attendance_success' : 'attendance_flagged',
-        isRead: false,
       },
-    });
+    );
+
+    if (!usingMobileFace) {
+      await this.faceAuth.deleteSession(
+        faceShard!,
+        faceSessionId,
+        faceSessionToken!,
+      );
+    }
+
+    if (saveResult.outcome === 'closed') return saveResult.decision;
+    if (saveResult.outcome === 'duplicate') {
+      return this.buildAttendanceDecision(
+        'rejected_duplicate',
+        null,
+        now,
+        'Sinh viên đã điểm danh trong phiên này',
+        false,
+      );
+    }
+
+    const savedRecord = saveResult.record;
+    if (saveResult.outcome === 'replayed') {
+      const accepted = savedRecord.scanResult === 'success';
+      return {
+        message: accepted
+          ? 'Điểm danh thành công'
+          : 'Điểm danh thất bại, vui lòng thử lại',
+        scanState: savedRecord.scanResult,
+        canRetry: !accepted,
+      };
+    }
 
     const historyItem = this.mapHistoryItem(
       session,
@@ -968,7 +963,6 @@ export class StudentsService {
               beaconId: session?.beaconId,
               roomId: session?.roomId,
               bleServiceUuid: session?.bleServiceUuid,
-              bleMinRssi: session?.bleMinRssi,
               schedule: {
                 room: schedule.room,
               },
@@ -1134,7 +1128,6 @@ export class StudentsService {
   private buildFlaggedRecordData(
     body: AttendanceScanBody,
     reason: AttendanceFailureReason,
-    scanAttempts: number,
   ) {
     return {
       status: 'needs_review',
@@ -1148,10 +1141,30 @@ export class StudentsService {
       ...this.buildBleRecordData(body.bleEvidence ?? null),
       evidence: this.buildEvidenceJson(body),
       checkInAt: null,
-      scanAttempts,
       decisionReason: reason,
       lastFailureReason: reason,
     };
+  }
+
+  private attendanceWindowRejection(
+    session: { status: string; openedAt: Date | null; closesAt: Date | null } | null,
+    now: Date,
+  ): AttendanceDecision | undefined {
+    const opensLater = session?.openedAt && session.openedAt > now;
+    if (
+      session?.status === 'open' &&
+      !opensLater &&
+      (!session.closesAt || session.closesAt >= now)
+    ) {
+      return undefined;
+    }
+    return this.buildAttendanceDecision(
+      'rejected_session_closed',
+      null,
+      now,
+      opensLater ? 'Phiên điểm danh chưa mở' : 'Phiên điểm danh đã đóng',
+      false,
+    );
   }
 
   private buildBleRecordData(evidence: BleEvidence | null) {
@@ -1282,67 +1295,51 @@ export class StudentsService {
   private async saveAttendanceAttempt(
     context: StudentContext,
     sessionId: number,
-    data: Record<string, unknown>,
-  ): Promise<{ record: any; duplicate: boolean }> {
+    data: AttendanceAttemptData,
+    notification?: { title: string; body: string; type: string },
+  ): Promise<AttendanceAttemptResult> {
     const key = {
       sessionId,
       studentId: context.student.id,
     };
-
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const updated = await context.prisma.attendanceRecord.updateMany({
-        where: {
-          ...key,
-          scanResult: { not: 'success' },
-        },
-        data,
+    return context.prisma.$transaction(async (tx) => {
+      // Lecturer close and automatic expiration acquire this same lock.
+      await lockAttendanceSession(tx, sessionId);
+      const latestSession = await tx.attendanceSession.findUnique({
+        where: { id: sessionId },
+        select: { status: true, openedAt: true, closesAt: true },
       });
+      const decision = this.attendanceWindowRejection(latestSession, new Date());
+      if (decision) return { outcome: 'closed', decision };
 
-      if (updated.count === 1) {
-        const record = await context.prisma.attendanceRecord.findUniqueOrThrow({
-          where: { sessionId_studentId: key },
-        });
-        return { record, duplicate: false };
-      }
-
-      const existing = await context.prisma.attendanceRecord.findUnique({
+      const existing = await tx.attendanceRecord.findUnique({
         where: { sessionId_studentId: key },
       });
-      if (existing?.scanResult === 'success') {
-        return { record: existing, duplicate: true };
+      if (
+        notification &&
+        data.faceSessionId &&
+        existing?.faceSessionId === data.faceSessionId &&
+        ['success', 'failed', 'flagged'].includes(existing.scanResult)
+      ) {
+        return { outcome: 'replayed', record: existing };
       }
-      if (existing) {
-        continue;
-      }
+      if (existing?.scanResult === 'success') return { outcome: 'duplicate' };
 
-      try {
-        const record = await context.prisma.attendanceRecord.create({
+      const attempt = { ...data, scanAttempts: (existing?.scanAttempts ?? 0) + 1 };
+      const record = existing
+        ? await tx.attendanceRecord.update({ where: { id: existing.id }, data: attempt })
+        : await tx.attendanceRecord.create({ data: { ...key, ...attempt } });
+      if (notification) {
+        await tx.studentNotification.create({
           data: {
             ...key,
-            ...data,
-          } as any,
+            ...notification,
+            isRead: false,
+          },
         });
-        return { record, duplicate: false };
-      } catch (error) {
-        if (!this.isUniqueConstraintError(error)) {
-          throw error;
-        }
       }
-    }
-
-    const record = await context.prisma.attendanceRecord.findUniqueOrThrow({
-      where: { sessionId_studentId: key },
+      return { outcome: 'saved', record };
     });
-    return { record, duplicate: record.scanResult === 'success' };
-  }
-
-  private isUniqueConstraintError(error: unknown) {
-    return (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === 'P2002'
-    );
   }
 
   private async getStudentOfferingAccess(

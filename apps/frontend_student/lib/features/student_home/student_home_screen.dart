@@ -110,7 +110,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   }
 
   Future<void> _scanNearbyRoom() async {
-    if (_isNearbyRoomScanning) return;
+    if (_isNearbyRoomScanning || _isAttendanceSubmitting) return;
     setState(() {
       _isNearbyRoomScanning = true;
       _nearbyRoomError = null;
@@ -1349,7 +1349,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           ),
           IconButton(
             tooltip: 'Quét lại',
-            onPressed: _isNearbyRoomScanning ? null : _scanNearbyRoom,
+            onPressed: _isNearbyRoomScanning || _isAttendanceSubmitting
+                ? null
+                : _scanNearbyRoom,
             icon: _isNearbyRoomScanning
                 ? const SizedBox(
                     width: 18,

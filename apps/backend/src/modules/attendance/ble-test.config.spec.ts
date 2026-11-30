@@ -136,14 +136,17 @@ describe('BleTestConfig with ESP32-C6', () => {
     ).toBe('INVALID_EVIDENCE');
   });
 
-  it('accepts a weak authenticated signal but rejects the wrong classroom', () => {
+  it.each([-127, undefined])('accepts an authenticated beacon with RSSI %s', (rssi) => {
     expect(
       BleTestConfig.validate(
-        { ...validEvidence, rssi: -105 },
+        { ...validEvidence, rssi },
         expected,
         session,
       ),
     ).toBeNull();
+  });
+
+  it('rejects an authenticated beacon from a different classroom', () => {
     expect(
       BleTestConfig.validate(
         validEvidence,

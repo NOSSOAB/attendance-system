@@ -17,7 +17,6 @@ export class BleTestConfig {
   static readonly serviceUuid =
     process.env.BLE_TEST_SERVICE_UUID?.trim().toLowerCase() ||
     '12345678-1234-1234-1234-123456789abc';
-  static readonly minRssi = BleTestConfig.readMinRssi();
 
   static forRoom(room: string): BleSessionExpectation {
     const roomId = BleTestConfig.demoRoomId() || BleTestConfig.toRoomId(room);
@@ -27,7 +26,6 @@ export class BleTestConfig {
       roomId,
       deviceName: BleTestConfig.deviceName,
       serviceUuid: BleTestConfig.serviceUuid,
-      minRssi: BleTestConfig.minRssi,
       deviceIds: devices.map((device) => device.deviceId),
     };
   }
@@ -36,7 +34,6 @@ export class BleTestConfig {
     beaconId?: string | null;
     roomId?: string | null;
     bleServiceUuid?: string | null;
-    bleMinRssi?: number | null;
     schedule: { room: string };
   }): BleSessionExpectation {
     const fallback = BleTestConfig.forRoom(session.schedule.room);
@@ -51,7 +48,6 @@ export class BleTestConfig {
       roomId,
       serviceUuid:
         session.bleServiceUuid?.trim().toLowerCase() || fallback.serviceUuid,
-      minRssi: session.bleMinRssi ?? fallback.minRssi,
       deviceIds: BleTestConfig.devicesForRoom(roomId).map(
         (device) => device.deviceId,
       ),
@@ -73,14 +69,12 @@ export class BleTestConfig {
 
     const scannedAt = evidence.scannedAt ? new Date(evidence.scannedAt) : null;
     const scanDurationMs = Number(evidence.scanDurationMs);
-    const rssi = Number(evidence.rssi);
     const openedAt = session.openedAt ? new Date(session.openedAt) : null;
     const closesAt = session.closesAt ? new Date(session.closesAt) : null;
 
     if (
       !scannedAt ||
       Number.isNaN(scannedAt.getTime()) ||
-      !Number.isFinite(rssi) ||
       !Number.isFinite(scanDurationMs) ||
       scanDurationMs < BLE_SCAN_MIN_MS ||
       scanDurationMs > BLE_SCAN_MAX_MS ||
@@ -111,11 +105,6 @@ export class BleTestConfig {
       .replace(/[^A-Z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '');
     return `ROOM_${normalized || 'TEST'}`;
-  }
-
-  private static readMinRssi() {
-    const configured = Number(process.env.BLE_TEST_MIN_RSSI ?? -80);
-    return Number.isFinite(configured) ? Math.round(configured) : -80;
   }
 
   private static demoRoomId() {

@@ -626,7 +626,9 @@ class StudentHomeDashboard extends StatelessWidget {
               button: true,
               label: 'Quét lại tín hiệu phòng học',
               child: IconButton(
-                onPressed: isNearbyRoomScanning ? null : onRescanNearbyRoom,
+                onPressed: isNearbyRoomScanning || isAttendanceSubmitting
+                    ? null
+                    : onRescanNearbyRoom,
                 tooltip: 'Quét lại',
                 icon: const Icon(Icons.refresh_rounded),
                 color: _blue,

@@ -290,6 +290,9 @@ describe('StudentsService', () => {
       cipher.getAuthTag(),
     ]).toString('base64');
     const studentPrisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 9 }]),
+      $transaction: (run: (tx: unknown) => Promise<unknown>): Promise<unknown> =>
+        run(studentPrisma),
       student: {
         findFirst: jest.fn().mockImplementation(({ where }) =>
           Promise.resolve({
@@ -301,6 +304,11 @@ describe('StudentsService', () => {
         ),
       },
       attendanceSession: {
+        findUnique: jest.fn().mockResolvedValue({
+          status: 'open',
+          openedAt: new Date(now.getTime() - 60_000),
+          closesAt: new Date(now.getTime() + 10 * 60_000),
+        }),
         findFirst: jest.fn().mockResolvedValue({
           id: 9,
           status: 'open',
@@ -323,9 +331,7 @@ describe('StudentsService', () => {
         }),
       },
       attendanceRecord: {
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findUnique: jest.fn().mockResolvedValue(null),
-        findUniqueOrThrow: jest.fn(),
         create: jest.fn().mockImplementation(({ data }) =>
           Promise.resolve({
             id: data.studentId,

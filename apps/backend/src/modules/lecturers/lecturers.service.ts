@@ -310,7 +310,6 @@ export class LecturersService {
             beaconId: bleExpectation.beaconId,
             roomId: bleExpectation.roomId,
             bleServiceUuid: bleExpectation.serviceUuid,
-            bleMinRssi: bleExpectation.minRssi,
             status: 'open',
           },
         });

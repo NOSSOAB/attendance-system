@@ -73,7 +73,11 @@ describe('AttendanceScanDto', () => {
     );
   });
 
-  it('accepts authenticated ESP32-C6 evidence without a service UUID', async () => {
+  it.each([
+    ['without RSSI', undefined, undefined],
+    ['with weak RSSI', -127, -127],
+    ['with unavailable RSSI', 127, undefined],
+  ])('accepts ESP32-C6 evidence without a service UUID %s', async (_, rssi, storedRssi) => {
     const dto = plainToInstance(AttendanceScanDto, {
       sessionId: 9,
       mobileFaceSessionId: 'mobile-session-123456',
@@ -81,12 +85,13 @@ describe('AttendanceScanDto', () => {
       bleEvidence: {
         c6Token: Buffer.alloc(26, 1).toString('base64'),
         isMock: false,
-        rssi: -60,
+        rssi,
         scannedAt: '2026-09-22T00:00:00.000Z',
         scanDurationMs: 6500,
       },
     });
 
     await expect(validate(dto, { whitelist: true, forbidNonWhitelisted: true })).resolves.toHaveLength(0);
+    expect(dto.bleEvidence?.rssi).toBe(storedRssi);
   });
 });

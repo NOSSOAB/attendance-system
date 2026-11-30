@@ -63,7 +63,6 @@ class MockBleScanner implements BleScanner {
           roomId: attendanceBleRoomId,
           deviceName: attendanceBleDeviceName,
           serviceUuid: attendanceBleServiceUuid,
-          minRssi: -80,
         );
     final scannedAt = DateTime.now().toUtc();
 

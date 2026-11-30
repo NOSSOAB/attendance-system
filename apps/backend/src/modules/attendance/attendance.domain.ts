@@ -62,6 +62,5 @@ export type BleSessionExpectation = {
   roomId: string;
   deviceName: string;
   serviceUuid: string;
-  minRssi: number;
   deviceIds?: string[];
 };

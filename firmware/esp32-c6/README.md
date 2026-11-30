@@ -24,6 +24,6 @@ the registry file to `BLE_C6_DEVICES_JSON` in the server's private `infra/.env`,
 then flash the sketch. Do not put the AES key in the APK or commit it to Git.
 
 The token format from this firmware has no absolute timestamp. NestJS checks
-the AES-GCM tag, configured room, scan time and RSSI, but a previously observed
+the AES-GCM tag, configured room and scan time, but a previously observed
 valid advertisement could be relayed. A future firmware protocol needs a
 server-verifiable time or challenge to close that gap.

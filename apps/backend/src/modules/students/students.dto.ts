@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -206,11 +206,14 @@ export class BleEvidenceDto {
   @MaxLength(100)
   serviceUuid?: string;
 
+  // RSSI is optional telemetry. An unavailable reading must not reject a beacon.
   @Type(() => Number)
+  @Transform(({ value }) =>
+    Number.isInteger(value) && value >= -127 && value <= 20 ? value : undefined,
+  )
+  @IsOptional()
   @IsInt()
-  @Min(-127)
-  @Max(20)
-  rssi!: number;
+  rssi?: number;
 
   @IsISO8601({ strict: true })
   scannedAt!: string;

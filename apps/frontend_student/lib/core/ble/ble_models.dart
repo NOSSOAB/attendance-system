@@ -5,7 +5,6 @@ class BleExpectation {
   final String roomId;
   final String deviceName;
   final String serviceUuid;
-  final int minRssi;
   final bool proofRequired;
   final List<String> deviceIds;
 
@@ -14,7 +13,6 @@ class BleExpectation {
     required this.roomId,
     required this.deviceName,
     required this.serviceUuid,
-    required this.minRssi,
     this.proofRequired = true,
     this.deviceIds = const [],
   });
@@ -27,7 +25,6 @@ class BleExpectation {
       serviceUuid:
           json['serviceUuid'] as String? ??
           '12345678-1234-1234-1234-123456789abc',
-      minRssi: (json['minRssi'] as num?)?.toInt() ?? -80,
       proofRequired: json['proofRequired'] as bool? ?? true,
       deviceIds: (json['deviceIds'] as List<dynamic>? ?? const [])
           .whereType<String>()

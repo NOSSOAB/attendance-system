@@ -14,7 +14,7 @@ flowchart LR
   subgraph ec2[NestJS trên EC2]
     api[POST /students/attendance/scan]
     verify[Giải mã và kiểm tag AES-GCM<br/>bằng khóa riêng theo deviceId]
-    roomCheck[So phòng đăng ký với phiên;<br/>kiểm RSSI và thời gian quét]
+    roomCheck[So phòng đăng ký với phiên<br/>và kiểm thời gian quét]
     gpsCheck[Kiểm GPS mới trong 2 phút<br/>và sai số không quá 100 m]
     combine{Kết hợp với phiên,<br/>mặt và điểm danh trùng}
   end
@@ -31,7 +31,7 @@ flowchart LR
   class api,verify,roomCheck,gpsCheck,combine server
 ```
 
-**BLE:** app lấy 26 byte quảng bá từ ESP32-C6 và chuyển nguyên token đến API. Server đọc `deviceId`, tìm khóa của board trong registry riêng, xác thực tag AES-GCM, lấy `beaconId`/`roomId` từ cấu hình server và so với phòng của phiên. API còn từ chối mô phỏng, token sai, tín hiệu dưới ngưỡng, thời gian quét ngoài 5–8 giây hoặc thời điểm quét không phù hợp. Token thô không được lưu trong JSON chứng cứ.
+**BLE:** app lấy 26 byte quảng bá từ ESP32-C6 và chuyển nguyên token đến API. Server đọc `deviceId`, tìm khóa của board trong registry riêng, xác thực tag AES-GCM, lấy `beaconId`/`roomId` từ cấu hình server và so với phòng của phiên. API từ chối mô phỏng, token sai, thời gian quét ngoài 5–8 giây hoặc thời điểm quét không phù hợp. RSSI chỉ dùng để hiển thị và lưu thông tin tham khảo. Token thô không được lưu trong JSON chứng cứ.
 
 **GPS:** API kiểm tọa độ có trong yêu cầu, độ chính xác tối đa 100 m và thời điểm lấy cách hiện tại không quá 2 phút. **Mã hiện tại chưa so tọa độ với ranh giới địa lý của phòng học**; BLE đảm nhận kiểm phòng theo registry. Không nên gọi GPS là xác nhận người đang ở đúng phòng.
 
