@@ -1,3 +1,4 @@
+
 import java.util.Properties
 
 val releasePropertiesFile = rootProject.file("key.properties")
@@ -5,6 +6,7 @@ val releaseProperties = Properties()
 if (releasePropertiesFile.isFile) {
     releasePropertiesFile.inputStream().use(releaseProperties::load)
 }
+
 val releaseSigningReady = listOf(
     "storeFile", "storePassword", "keyAlias", "keyPassword",
 ).all { releaseProperties.getProperty(it)?.isNotBlank() == true }
@@ -12,7 +14,6 @@ val releaseSigningReady = listOf(
 plugins {
     id("com.android.application")
     id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -35,16 +36,11 @@ android {
 
     defaultConfig {
         applicationId = "com.smartattendance.mobile.v2"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // Flutter's current Android baseline satisfies secure storage's API 23 requirement.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        // The Android package targets arm64 phones, which include the native
-        // MediaPipe and ONNX libraries used by face verification.
         ndk {
             abiFilters.clear()
             abiFilters += if (emulatorTestAbi) "x86_64" else "arm64-v8a"
@@ -73,17 +69,6 @@ android {
             }
         }
     }
-
-    packaging {
-        jniLibs {
-            excludes += if (emulatorTestAbi) {
-                setOf("**/armeabi-v7a/**", "**/x86/**", "**/arm64-v8a/**")
-            } else {
-                setOf("**/armeabi-v7a/**", "**/x86/**", "**/x86_64/**")
-            }
-        }
-    }
-
 }
 
 dependencies {
@@ -99,6 +84,7 @@ gradle.taskGraph.whenReady {
                 it.name.startsWith("package")) &&
             it.name.contains("Release")
     }
+
     if (requestsReleaseArtifact && !releaseSigningReady) {
         throw GradleException(
             "Release signing is required. Create android/key.properties from android/key.properties.example.",

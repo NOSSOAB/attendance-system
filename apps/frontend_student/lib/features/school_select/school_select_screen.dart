@@ -16,6 +16,7 @@ class SchoolSelectScreen extends StatefulWidget {
 }
 
 class _SchoolSelectScreenState extends State<SchoolSelectScreen> {
+  static const bool _useMockData = true;
   static const String _appLogoAsset = 'assets/images/apps/logo_app_clean.png';
   final TextEditingController _searchController = TextEditingController();
   final SchoolsApiService _schoolsApiService = SchoolsApiService();
@@ -69,42 +70,62 @@ class _SchoolSelectScreenState extends State<SchoolSelectScreen> {
     );
   }
 
-  Future<void> _loadSchools() async {
-    try {
-      final schools = await _schoolsApiService.getSchools();
 
-      schools.sort((a, b) {
-        const priority = {'HUCE': 0, 'HUST': 1};
+Future<void> _loadSchools() async {
+  try {
+    final List<SchoolModel> schools;
 
-        final aPriority = priority[a.code.toUpperCase()] ?? 999;
-        final bPriority = priority[b.code.toUpperCase()] ?? 999;
-
-        if (aPriority != bPriority) {
-          return aPriority.compareTo(bPriority);
-        }
-
-        return a.name.compareTo(b.name);
-      });
-
-      if (!mounted) return;
-
-      setState(() {
-        _schools = schools;
-        _errorMessage = null;
-        _isLoading = false;
-      });
-    } catch (e) {
-      debugPrint('LOAD SCHOOLS ERROR: $e');
-
-      if (!mounted) return;
-
-      setState(() {
-        _errorMessage =
-            'Kh\u00f4ng t\u1ea3i \u0111\u01b0\u1ee3c danh s\u00e1ch tr\u01b0\u1eddng';
-        _isLoading = false;
-      });
+    if (_useMockData) {
+      // Dữ liệu giả để kiểm tra giao diện
+      schools = [
+        const SchoolModel(
+          id: 1,
+          code: 'HUCE',
+          name: 'Đại học Xây dựng Hà Nội',
+        ),
+        const SchoolModel(
+          id: 2,
+          code: 'HUST',
+          name: 'Đại học Bách khoa Hà Nội',
+        ),
+      ];
+    } else {
+      // Tải dữ liệu thật từ Backend
+      schools = await _schoolsApiService.getSchools();
     }
+
+    schools.sort((a, b) {
+      const priority = {'HUCE': 0, 'HUST': 1};
+
+      final aPriority = priority[a.code.toUpperCase()] ?? 999;
+      final bPriority = priority[b.code.toUpperCase()] ?? 999;
+
+      if (aPriority != bPriority) {
+        return aPriority.compareTo(bPriority);
+      }
+
+      return a.name.compareTo(b.name);
+    });
+
+    if (!mounted) return;
+
+    setState(() {
+      _schools = schools;
+      _errorMessage = null;
+      _isLoading = false;
+    });
+  } catch (e) {
+    debugPrint('LOAD SCHOOLS ERROR: $e');
+
+    if (!mounted) return;
+
+    setState(() {
+      _errorMessage = 'Không tải được danh sách trường';
+      _isLoading = false;
+    });
   }
+}
+
 
   void _retryLoadSchools() {
     setState(() {
