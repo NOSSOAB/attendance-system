@@ -1,51 +1,38 @@
-# 04. Xử lý khuôn mặt trên điện thoại
+# 04. Xác minh khuôn mặt
 
-[← Mục lục](README.md)
+[Mục lục](README.md) · [03. Luồng điểm danh sinh viên](03-luong-diem-danh-sinh-vien.md) · [05. Vị trí và thiết bị phòng học](05-gps-va-ble-esp32-c6.md)
 
-## Khi điểm danh
+**Điện thoại xử lý gì và API kiểm tra gì?**
 
 ```mermaid
-flowchart TD
-  start[API cấp ticket: mã phiên, nonce,<br/>model và thứ tự thử thách] --> camera[Flutter Camera lấy khung hình]
-  camera --> landmark[Android: MediaPipe Face Landmarker<br/>kiểm một mặt, vị trí, chớp mắt, cười, quay đầu]
-  landmark --> alive{Hoàn thành thử thách<br/>theo thứ tự ngẫu nhiên?}
-  alive -- Không --> fail[Thử lại hoặc báo lỗi]
-  alive -- Có --> align[Căn chỉnh mặt 112 × 112<br/>bằng điểm mốc]
-  align --> sface[OpenCV SFace ONNX<br/>tạo vector chuẩn hóa 128 số]
-  sface --> sign[Android Keystore ký nonce +<br/>vector + bằng chứng thử thách]
-  sign --> send[HTTPS: gửi vector, chữ ký,<br/>khóa công khai, chứng cứ sống]
-  send --> api[NestJS: kiểm ticket một lần,<br/>thứ tự thử thách và chữ ký P-256]
-  api --> compare[So vector với mẫu SFace<br/>trong MobileFaceIdentity]
-  compare --> verdict{Độ giống đạt ngưỡng?}
-  verdict -- Có --> verified[Trả mã phiên mặt đã xác minh]
-  verdict -- Không --> fail
-  classDef mobile fill:#dbeafe,stroke:#2563eb,color:#172554
-  classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d
-  classDef data fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class camera,landmark,alive,align,sface,sign,fail mobile
-  class start,send,api,compare,verdict,verified server
+sequenceDiagram
+  participant A as Android
+  participant B as NestJS
+  participant D as CSDL trung tâm
+  A->>B: Xin thử thách cho phiên điểm danh
+  B->>D: Lưu MobileFaceSession
+  B-->>A: Mã phiên, nonce và thứ tự động tác
+  A->>A: MediaPipe đo biểu cảm và chuyển động
+  A->>A: SFace tạo vector khuôn mặt
+  A->>A: Ký dữ liệu bằng khóa thiết bị
+  A->>B: Nộp vector, bằng chứng và chữ ký
+  B->>D: Đọc mẫu và thông tin khóa thiết bị
+  B->>B: Kiểm tra phiên, chữ ký và thử thách
+  B->>B: So sánh độ tương đồng với ngưỡng
+  B-->>A: Kết quả xác minh
 ```
 
-**Dữ liệu gửi lên:** vector 128 số đã chuẩn hóa, mã phiên, nonce, khóa công khai, chữ ký số và số đo thử thách sống. **Ảnh camera/khung hình không gửi lên EC2 trong luồng mới.** Chữ ký và nonce chỉ bảo vệ gói chứng cứ; backend vẫn so vector với mẫu SFace. Khóa bí mật ở Android Keystore không rời điện thoại. Lần khớp thành công đầu tiên có thể gắn khóa công khai của máy với sinh viên; các lần sau phải dùng khóa đang hoạt động.
+API hiện yêu cầu ba loại động tác theo thứ tự ngẫu nhiên gồm chớp mắt, cười và quay đầu. Bốn hướng trái, phải, lên, xuống chưa được tách thành bốn yêu cầu độc lập.
 
-## Chuẩn bị mẫu trước buổi điểm danh
+## Chuẩn bị mẫu trước buổi học
 
 ```mermaid
 flowchart LR
-  photos[2–5 ảnh hồ sơ đã được cấp] --> tool[Công cụ SFace ngoại tuyến<br/>tạo các vector]
-  tool --> mean[Trung bình và chuẩn hóa]
-  mean --> import[Nhập mẫu vào PostgreSQL]
-  import --> identity[(MobileFaceIdentity)]
-  classDef source fill:#dbeafe,stroke:#2563eb,color:#172554
-  classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d
-  classDef data fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class photos source
-  class tool,mean,import server
-  class identity data
+  A["Ảnh hồ sơ"] --> B["Tạo mẫu SFace"]
+  B --> C["Gắn mẫu với định danh theo trường"]
+  C --> D[("MobileFaceIdentity")]
 ```
 
-Mẫu SFace được tạo **trước** buổi học từ ảnh hồ sơ bằng công cụ chuẩn bị và nhập vào `MobileFaceIdentity`. Camera khi điểm danh không tự thay mẫu. Mã còn có API đăng ký đáng tin cậy qua xác minh ArcFace cũ; quy trình vận hành mobile-first hiện mô tả cách nhập mẫu ngoại tuyến. Không đưa ảnh hồ sơ vào repository.
+API truy xuất mẫu theo người đang đăng nhập. Xác minh mặt thành công là một điều kiện để điểm danh. Kết quả còn phụ thuộc phiên, BLE và GPS.
 
-**Giới hạn:** kiểm tra sống dựa trên số đo MediaPipe và chứng cứ do ứng dụng gửi; chưa có kiểm thử chống giả mạo đầu cuối trên máy thật. Xem [báo cáo rà soát](../ATTENDANCE_REVIEW_2026-10-13.md).
-
-Đối chiếu: [`MainActivity.kt`](../../apps/frontend_student/android/app/src/main/kotlin/com/example/frontend_student/MainActivity.kt), [`mobile_face_verification_screen.dart`](../../apps/frontend_student/lib/features/face_verification/mobile_face_verification_screen.dart), [`mobile-face-auth.service.ts`](../../apps/backend/src/modules/students/mobile-face-auth.service.ts), [`build_mobile_face_reference.py`](../../services/face_auth/tools/build_mobile_face_reference.py).
+[Mục lục](README.md) · [03. Luồng điểm danh sinh viên](03-luong-diem-danh-sinh-vien.md) · [05. Vị trí và thiết bị phòng học](05-gps-va-ble-esp32-c6.md)

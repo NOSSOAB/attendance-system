@@ -1,40 +1,22 @@
 # Hệ thống điểm danh
 
-## 🏗️ KIẾN TRÚC HỆ THỐNG VÀ LUỒNG HOẠT ĐỘNG
+**[Mở bộ sơ đồ kiến trúc và luồng sử dụng](docs/architecture/README.md)**
 
-**[Bấm để xem bộ 10 sơ đồ kiến trúc bằng tiếng Việt](docs/architecture/README.md)** — gồm luồng sinh viên, giảng viên, khuôn mặt, GPS/BLE, EC2, cơ sở dữ liệu và triển khai.
+[Đăng nhập và phân quyền](docs/architecture/11-mot-app-hai-vai-tro.md) · [Sinh viên](docs/architecture/03-luong-diem-danh-sinh-vien.md) · [Giảng viên](docs/architecture/07-luong-giang-vien.md) · [Triển khai laptop](docs/architecture/09-trien-khai-he-thong.md)
+
+SmartAttendance dùng một ứng dụng Android cho sinh viên và giảng viên. Điện thoại xử lý hình ảnh. API NestJS trên laptop kiểm tra danh tính, phiên học và dữ liệu vị trí trước khi ghi điểm danh vào PostgreSQL.
+
+> **Phạm vi ngày 15/12/2026.** Sơ đồ mô tả bản tích hợp P0 trên laptop. Một số thay đổi về giao diện, đơn xin phép và xử lý mất mạng còn ở máy phát triển. Mã trên nhánh main chưa bao gồm toàn bộ bản tích hợp.
 
 ```mermaid
 flowchart LR
-  subgraph phone[Điện thoại Android]
-    student[Sinh viên] --> app[Flutter: Camera, mặt, GPS, BLE]
-    teacher[Giảng viên] --> ui[Flutter: quản lý điểm danh]
-  end
-  subgraph room[Phòng học]
-    esp[ESP32-C6 phát token BLE]
-  end
-  subgraph cloud[AWS EC2]
-    caddy[Caddy HTTPS] --> api[NestJS]
-    api --> db[(PostgreSQL qua Prisma)]
-  end
-  esp -->|BLE| app
-  app -->|HTTPS: chứng cứ và điểm danh| caddy
-  ui -->|HTTPS: lịch và phiên| caddy
-  classDef mobile fill:#dbeafe,stroke:#2563eb,color:#172554
-  classDef device fill:#fef3c7,stroke:#d97706,color:#78350f
-  classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d
-  classDef data fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class student,app,teacher,ui mobile
-  class esp device
-  class caddy,api server
-  class db data
+  G["Giảng viên"] -->|Mở phiên| A["Một ứng dụng Flutter"]
+  S["Sinh viên"] -->|Điểm danh| A
+  E["ESP32-C6"] -->|BLE| A
+  A -->|HTTPS| T["Tailscale Funnel"]
+  T --> N["NestJS trên laptop"]
+  N --> D[("PostgreSQL")]
 ```
-
-> Đường mobile-first đã có trong mã và BLE đã được thử với board thật; luồng điểm danh trọn vẹn trên điện thoại thật vẫn cần xác nhận. [Xem trạng thái và bằng chứng](docs/architecture/README.md#phạm-vi-và-bằng-chứng).
-
-Hệ thống gồm API NestJS, ứng dụng Flutter Android, PostgreSQL/Prisma, xác minh
-khuôn mặt trên điện thoại, GPS và điểm danh bằng BLE ESP32-C6. Luồng mobile-first
-đã có trong mã và được cấu hình cho demo; vẫn cần thử đầu cuối trên điện thoại thật.
 
 ## Thành phần
 

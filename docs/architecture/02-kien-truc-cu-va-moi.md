@@ -1,27 +1,26 @@
-# 02. Kiến trúc cũ và mới
+# 02. Hai cách xử lý khuôn mặt
 
-[← Mục lục](README.md)
+[Mục lục](README.md) · [01. Kiến trúc tổng thể](01-kien-truc-tong-the.md) · [03. Luồng điểm danh sinh viên](03-luong-diem-danh-sinh-vien.md)
+
+**Vì sao chuyển xử lý ảnh xuống điện thoại?**
 
 ```mermaid
-flowchart LR
-  subgraph old[Luồng cũ - khi bật legacy-face]
-    oldPhone[Điện thoại] -->|Gửi khung hình| oldApi[Caddy / Face Auth Python]
-    oldApi --> oldModel[ArcFace + kiểm tra sống<br/>trên máy chủ]
-    oldModel --> oldNest[NestJS nhận kết quả phiên]
+flowchart TB
+  subgraph old["Luồng cũ, tùy chọn"]
+    A["Ảnh từ camera"] --> B["API và dịch vụ Python Face Auth"]
+    B --> C["ArcFace trên máy chủ"]
   end
-  subgraph newer[Luồng mobile-first - cấu hình demo]
-    newPhone[Camera trên điện thoại] --> newModel[MediaPipe + SFace<br/>xử lý tại máy]
-    newModel -->|Vector 128 số + chữ ký| newNest[NestJS trên EC2]
-    newNest --> newCheck[Kiểm chữ ký + so vector<br/>với mẫu PostgreSQL]
+  subgraph current["Luồng mobile-first đang dùng"]
+    D["Khung hình trên Android"] --> E["MediaPipe và SFace"]
+    E --> F["Vector, số đo thử thách và chữ ký"]
+    F --> G["NestJS đối chiếu mẫu"]
   end
-  classDef mobile fill:#dbeafe,stroke:#2563eb,color:#172554
-  classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d
-  class oldPhone,newPhone,newModel mobile
-  class oldApi,oldModel,oldNest,newNest,newCheck server
+  C --> H["API xét điều kiện điểm danh"]
+  G --> H
 ```
 
-**Thay đổi:** khâu phát hiện, căn chỉnh và tạo vector khuôn mặt chuyển từ dịch vụ Python trên EC2 sang Android. Máy chủ vẫn **so sánh** vector mới với mẫu SFace và kiểm chữ ký P-256; đây là xác minh cần thiết, không phải chạy mô hình nhận diện ảnh trên EC2. Vì vậy EC2 giảm tải tính toán ảnh, có thể giảm nhu cầu tài nguyên khi nhiều sinh viên cùng điểm danh. Khả năng tải thực tế còn cần đo trên điện thoại và EC2.
+Khi nhiều người cùng điểm danh, mỗi điện thoại xử lý khung hình của chính mình. Máy chủ tiếp nhận kết quả gọn hơn và vẫn chịu trách nhiệm đối chiếu danh tính, kiểm tra phiên và ghi dữ liệu.
 
-**Ranh giới:** `FaceIdentity`/ArcFace và `MobileFaceIdentity`/SFace là hai bộ mẫu riêng, không so chéo. `face-auth` còn trong Compose với profile `legacy-face`; ứng dụng Android thử nghiệm ở `services/face_auth/mobile_android/` chỉ gửi ảnh lên API cũ. Cờ build `MOBILE_FACE_AUTH` chọn đường mới; mã Flutter mặc định bật ở build không phải debug và bản APK demo đã bật cờ này. EC2 đã bật `MOBILE_FACE_AUTH_ENABLED=true` theo [báo cáo rà soát](../ATTENDANCE_REVIEW_2026-10-13.md).
+Cấu hình mobile-first không cần dịch vụ Python xử lý từng khung hình. Số worker Python của luồng cũ không cho biết sức chứa của luồng này. Cần đo riêng trên thiết bị và mạng thực tế.
 
-Đối chiếu: [`face_auth_api_service.dart`](../../apps/frontend_student/lib/core/api/face_auth_api_service.dart), [`mobile-face-auth.service.ts`](../../apps/backend/src/modules/students/mobile-face-auth.service.ts), [`compose.production.yaml`](../../infra/compose.production.yaml), [quy trình chuyển đổi](../mobile-face-auth-rollout.md).
+[Mục lục](README.md) · [01. Kiến trúc tổng thể](01-kien-truc-tong-the.md) · [03. Luồng điểm danh sinh viên](03-luong-diem-danh-sinh-vien.md)

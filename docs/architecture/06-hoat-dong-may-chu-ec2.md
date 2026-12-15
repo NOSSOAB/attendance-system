@@ -1,31 +1,27 @@
-# 06. Hoạt động của máy chủ EC2
+# 06. Xử lý yêu cầu tại máy chủ
 
-[← Mục lục](README.md)
+[Mục lục](README.md) · [05. Vị trí và thiết bị phòng học](05-gps-va-ble-esp32-c6.md) · [07. Luồng giảng viên](07-luong-giang-vien.md)
+
+**Nếu hai yêu cầu đến cùng lúc thì sao?**
 
 ```mermaid
 flowchart TD
-  request[HTTPS từ sinh viên / giảng viên] --> caddy[Caddy chuyển tiếp tới NestJS]
-  caddy --> auth[JWT + quyền sinh viên / giảng viên]
-  auth --> route{Loại yêu cầu}
-  route -- Phiên mặt --> face[Kiểm ticket, chữ ký P-256,<br/>thử thách và độ giống SFace]
-  route -- Điểm danh --> scan[Kiểm phiên mở, sinh viên thuộc lớp,<br/>điểm danh trùng]
-  scan --> evidence[Kiểm mã phiên mặt, BLE AES-GCM,<br/>GPS và ngưỡng đi muộn]
-  route -- Giảng viên --> manage[Mở / lưu / đóng phiên,<br/>lịch sử, thống kê, xuất bảng]
-  face --> prisma[Prisma]
-  evidence --> prisma
-  manage --> prisma
-  prisma --> db[(PostgreSQL)]
-  db --> response[Trả kết quả cho ứng dụng]
-  classDef mobile fill:#dbeafe,stroke:#2563eb,color:#172554
-  classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d
-  classDef data fill:#f3e8ff,stroke:#9333ea,color:#581c87
-  class request,response mobile
-  class caddy,auth,route,face,scan,evidence,manage,prisma server
-  class db data
+  A["Nhận yêu cầu điểm danh"] --> B["Kiểm tra JWT, quyền học và mã phiên"]
+  B --> C{"Đã ghi cùng lần xác minh?"}
+  C -->|Có| D["Trả lại kết quả đã lưu"]
+  C -->|Chưa| E{"Phiên còn mở?"}
+  E -->|Không| F["Từ chối yêu cầu mới"]
+  E -->|Có| G["Xét BLE, GPS và xác minh mặt"]
+  G --> H["Bắt đầu giao dịch và khóa phiên"]
+  H --> I{"Đọc lại phiên và bản ghi"}
+  I -->|Đã đóng| F
+  I -->|Đã ghi| J["Trả kết quả cũ hoặc báo trùng"]
+  I -->|Cho phép ghi| K["Lưu kết quả và thông báo liên quan"]
+  K --> L["Hoàn tất giao dịch và trả kết quả"]
 ```
 
-**API hiện tại:** `POST /auth/login` cấp phiên đăng nhập; các route sinh viên/giảng viên dùng JWT và quyền. Xác minh mặt mới dùng `POST /students/attendance/mobile-face-session`, `/complete`; lượt điểm danh cuối dùng `POST /students/attendance/scan`. Prisma chọn database chung cho mẫu mặt và database theo trường/vai trò cho dữ liệu học tập/điểm danh. Cùng một PostgreSQL container có nhiều database trong cấu hình production.
+Sinh viên ghi điểm danh và giảng viên chốt phiên dùng chung cơ chế khóa. Nếu phiên đóng trước lúc ghi, API từ chối lượt mới. Khóa duy nhất trên cặp mã phiên và mã sinh viên giới hạn mỗi người một bản ghi trong phiên.
 
-**Kết quả:** API ghi `AttendanceRecord` đạt, đi muộn hoặc cần xem lại; chặn phiên đóng và lượt thành công trùng. Face Auth Python/ArcFace chỉ nằm trong profile Compose `legacy-face`, không chạy khi khởi động lệnh mobile-first không kèm profile. Các route `/face-api` trong Caddy còn để phục vụ nhánh cũ khi được bật.
+Sơ đồ mô tả đường xử lý chính khi người dùng có quyền. Yêu cầu sai quyền hoặc thiếu dữ liệu bắt buộc bị từ chối sớm.
 
-Đối chiếu: [`auth.controller.ts`](../../apps/backend/src/modules/auth/auth.controller.ts), [`students.service.ts`](../../apps/backend/src/modules/students/students.service.ts), [`lecturers.controller.ts`](../../apps/backend/src/modules/lecturers/lecturers.controller.ts), [`prisma-tenant.service.ts`](../../apps/backend/src/database/prisma/prisma-tenant.service.ts), [`compose.production.yaml`](../../infra/compose.production.yaml).
+[Mục lục](README.md) · [05. Vị trí và thiết bị phòng học](05-gps-va-ble-esp32-c6.md) · [07. Luồng giảng viên](07-luong-giang-vien.md)
