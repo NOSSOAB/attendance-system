@@ -2,8 +2,6 @@
 
 SmartAttendance dùng một ứng dụng Android cho sinh viên và giảng viên. Điện thoại xử lý hình ảnh. API NestJS trên laptop kiểm tra danh tính, phiên học và dữ liệu vị trí trước khi ghi điểm danh vào PostgreSQL.
 
-> **Phạm vi ngày 15/12/2026.** Sơ đồ mô tả bản tích hợp P0 trên laptop. Một số thay đổi về giao diện, đơn xin phép và xử lý mất mạng còn ở máy phát triển. Mã trên nhánh main chưa bao gồm toàn bộ bản tích hợp.
-
 ```mermaid
 flowchart LR
   G["Giảng viên"] -->|Mở phiên| A["Một ứng dụng Flutter"]
