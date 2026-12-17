@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import 'core/auth/auth_session_controller.dart';
+import 'core/demo/demo_mode.dart';
 import 'features/auth/login_screen.dart';
-import 'notifications_screen.dart';
-import 'sa_theme.dart';
 import 'shared/storage/auth_persistence_service.dart';
-import 'student_attendance_screen.dart';
-import 'student_home_screen.dart';
-import 'student_leave_request_screen.dart';
-import 'student_profile_screen.dart';
-import 'student_schedule_screen.dart';
+import 'features/splash/app_splash_screen.dart';
+import 'features/permission_gate/permission_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (feDemoMode) GoogleFonts.config.allowRuntimeFetching = false;
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   runApp(const StudentAttendanceApp());
 }
@@ -84,84 +82,21 @@ class _StudentAttendanceAppState extends State<StudentAttendanceApp>
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'HUCE Smart Attendance',
+      title: 'Student Attendance',
       debugShowCheckedModeBanner: false,
-      theme: buildSaTheme(),
-      home: const StudentNavigationShell(),
-    );
-  }
-}
-
-class StudentNavigationShell extends StatefulWidget {
-  const StudentNavigationShell({super.key});
-
-  @override
-  State<StudentNavigationShell> createState() => _StudentNavigationShellState();
-}
-
-class _StudentNavigationShellState extends State<StudentNavigationShell> {
-  int _tabIndex = 0;
-
-  void _openLeaveRequest({LeaveClassOption? initialClass, String? requestType}) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => StudentLeaveRequestScreen(
-          initialClass: initialClass,
-          initialRequestType: requestType,
-        ),
+      theme: ThemeData(
+        useMaterial3: true,
+        scaffoldBackgroundColor: const Color(0xFFF5F7FB),
       ),
-    );
-  }
-
-  void _openNotifications() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => NotificationsScreen(
-          onOpenSchedule: () {
-            Navigator.of(context).pop();
-            setState(() => _tabIndex = 1);
-          },
-          onOpenLeaveRequest: () {
-            Navigator.of(context).pop();
-            _openLeaveRequest();
-          },
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_tabIndex == 1) {
-      return StudentScheduleScreen(
-        onBackToHome: () => setState(() => _tabIndex = 0),
-        onOpenAttendance: () => setState(() => _tabIndex = 2),
-        onOpenProfile: () => setState(() => _tabIndex = 3),
-      );
-    }
-
-    if (_tabIndex == 2) {
-      return StudentAttendanceScreen(
-        onBackToHome: () => setState(() => _tabIndex = 0),
-        onOpenSchedule: () => setState(() => _tabIndex = 1),
-        onOpenProfile: () => setState(() => _tabIndex = 3),
-      );
-    }
-
-    if (_tabIndex == 3) {
-      return StudentProfileScreen(
-        onBackToHome: () => setState(() => _tabIndex = 0),
-        onOpenSchedule: () => setState(() => _tabIndex = 1),
-        onOpenAttendance: () => setState(() => _tabIndex = 2),
-      );
-    }
-
-    return StudentHomeScreen(
-      onOpenSchedule: () => setState(() => _tabIndex = 1),
-      onOpenAttendance: () => setState(() => _tabIndex = 2),
-      onOpenProfile: () => setState(() => _tabIndex = 3),
-      onOpenNotifications: _openNotifications,
-      onOpenLeaveRequest: () => _openLeaveRequest(),
+      home: feDemoMode
+          ? const AppSplashScreen()
+          : const PermissionGate(
+              requireBluetooth: bool.fromEnvironment(
+                'BLE_ATTENDANCE_ENABLED',
+                defaultValue: true,
+              ),
+              child: AppSplashScreen(),
+            ),
     );
   }
 }

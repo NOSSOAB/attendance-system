@@ -14,6 +14,8 @@ class MobileFaceVerificationView extends StatelessWidget {
   final bool faceAligned;
   final FaceGuidePhase guidePhase;
   final bool showRetry;
+  final String? demoActionLabel;
+  final VoidCallback? onDemoAction;
   final VoidCallback onClose;
   final VoidCallback onRetry;
 
@@ -26,6 +28,8 @@ class MobileFaceVerificationView extends StatelessWidget {
     required this.faceAligned,
     required this.guidePhase,
     required this.showRetry,
+    this.demoActionLabel,
+    this.onDemoAction,
     required this.onClose,
     required this.onRetry,
   });
@@ -222,6 +226,26 @@ class MobileFaceVerificationView extends StatelessWidget {
                     ),
                     icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Thử lại'),
+                  ),
+                ),
+              ),
+            if (demoActionLabel != null && onDemoAction != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onDemoAction,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _blue,
+                      minimumSize: const Size.fromHeight(48),
+                      textStyle: const TextStyle(
+                        fontFamily: 'BeVietnamPro',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: Text(demoActionLabel!),
                   ),
                 ),
               ),

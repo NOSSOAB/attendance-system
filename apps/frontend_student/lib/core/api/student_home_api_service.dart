@@ -1,15 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 import '../../shared/models/student_home_model.dart';
-import '../ble/ble_models.dart';
+import '../attendance/attendance_signals.dart';
 import '../config/api_config.dart';
 import 'app_http_client.dart';
-import '../location/gps_evidence.dart';
 
 class StudentHomeApiService {
   final String accessToken;
 
-  const StudentHomeApiService({required this.accessToken});
+  final http.Client? client;
+  const StudentHomeApiService({required this.accessToken, this.client});
 
   Map<String, String> get _headers => {
     'Authorization': 'Bearer $accessToken',
@@ -44,34 +46,69 @@ class StudentHomeApiService {
     String? faceSessionToken,
     String? faceShard,
     String? mobileFaceSessionId,
-    BleEvidence? bleEvidence,
+    required AttendanceSignals signals,
     required double? faceScore,
     required DateTime faceVerifiedAt,
-    required GpsEvidence gpsEvidence,
   }) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/students/attendance/scan');
-    final payload = await _post(
-      uri,
-      body: {
-        'sessionId': sessionId,
-        if (mobileFaceSessionId != null)
-          'mobileFaceSessionId': mobileFaceSessionId
-        else ...{
-          'faceSessionId': faceSessionId,
-          'faceSessionToken': faceSessionToken,
-          'faceShard': faceShard,
+    try {
+      final payload = await _post(
+        uri,
+        body: {
+          'sessionId': sessionId,
+          if (mobileFaceSessionId != null)
+            'mobileFaceSessionId': mobileFaceSessionId
+          else ...{
+            'faceSessionId': faceSessionId,
+            'faceSessionToken': faceSessionToken,
+            'faceShard': faceShard,
+          },
+          ...signals.toJson(),
+          'faceEvidence': {
+            'verified': true,
+            'score': faceScore,
+            'verifiedAt': faceVerifiedAt.toUtc().toIso8601String(),
+          },
         },
-        if (bleEvidence != null) 'bleEvidence': bleEvidence.toJson(),
-        'faceEvidence': {
-          'verified': true,
-          'score': faceScore,
-          'verifiedAt': faceVerifiedAt.toUtc().toIso8601String(),
-        },
-        'gpsEvidence': gpsEvidence.toJson(),
-      },
-    );
+      );
 
-    return AttendanceSubmissionResult.fromJson(payload);
+      return AttendanceSubmissionResult.fromJson(payload);
+    } catch (e) {
+      if (e is! TimeoutException &&
+          e is! http.ClientException &&
+          e is! FormatException) {
+        rethrow;
+      }
+      // A lost response does not imply a failed write. Only read back this
+      // student's record for the same session. Never repeat the submission.
+      try {
+        final response = await (client ?? AppHttpClient.shared).get(
+          Uri.parse(
+            '${ApiConfig.baseUrl}/students/attendance-history/$sessionId',
+          ),
+          headers: _headers,
+        );
+        if (response.statusCode == 200) {
+          final record = jsonDecode(response.body);
+          final code = record['status']?['code'];
+          if (record['sessionId'] == sessionId &&
+              (code == 'present' || code == 'late')) {
+            return AttendanceSubmissionResult(
+              status: code,
+              message: 'Máy chủ đã ghi nhận điểm danh.',
+              canRetry: false,
+            );
+          }
+        }
+      } on SessionExpiredException {
+        rethrow;
+      } catch (_) {
+        // The read-back can fail during the same outage.
+      }
+      throw Exception(
+        'Chưa xác nhận được kết quả. Kiểm tra lịch sử khi có mạng trở lại.',
+      );
+    }
   }
 
   Future<List<StudentScheduleItemModel>> getSchedule({
@@ -105,7 +142,7 @@ class StudentHomeApiService {
     Uri uri, {
     required Map<String, Object?> body,
   }) async {
-    final response = await AppHttpClient.shared.post(
+    final response = await (client ?? AppHttpClient.shared).post(
       uri,
       headers: _headers,
       body: jsonEncode(body),

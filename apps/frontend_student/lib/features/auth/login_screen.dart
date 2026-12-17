@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/api/auth_api_service.dart';
+import '../../core/demo/demo_mode.dart';
 import '../../shared/models/auth_session_model.dart';
 import '../../shared/models/school_model.dart';
 import '../../shared/models/user_role.dart';
@@ -10,8 +11,7 @@ import '../../shared/navigation/app_page_route.dart';
 import '../../shared/storage/auth_persistence_service.dart';
 import '../../shared/widgets/primary_action_button.dart';
 import '../role_select/role_select_screen.dart';
-import '../lecturer_home/lecturer_home_screen.dart';
-import '../student_home/student_home_screen.dart';
+import '../portal.dart';
 
 class LoginScreen extends StatefulWidget {
   final SchoolModel selectedSchool;
@@ -68,7 +68,10 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _identifierController.text = widget.initialIdentifier?.trim() ?? '';
+    _identifierController.text =
+        widget.initialIdentifier?.trim() ??
+        (feDemoMode ? (_isStudent ? '9000001' : 'GV001') : '');
+    if (feDemoMode) _passwordController.text = 'demo-only';
     _rememberSession = widget.initialRememberSession;
     _session = widget.initialSession;
   }
@@ -140,6 +143,9 @@ class _LoginScreenState extends State<LoginScreen> {
           password: password,
         );
 
+        if (session.role != _role || session.isExpired) {
+          throw Exception('Phiên đăng nhập không hợp lệ hoặc sai vai trò');
+        }
         await _authPersistenceService.saveLoginState(
           school: widget.selectedSchool,
           role: _role,
@@ -151,11 +157,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
 
         didNavigateAway = true;
-        if (_isStudent) {
-          _openStudentHome(session);
-        } else {
-          _openLecturerHome(session);
-        }
+        _openHome(session);
         return;
       } catch (error) {
         if (!mounted) return;
@@ -210,6 +212,9 @@ class _LoginScreenState extends State<LoginScreen> {
         password: password,
       );
 
+      if (session.role != _role || session.isExpired) {
+        throw Exception('Phiên đăng nhập không hợp lệ hoặc sai vai trò');
+      }
       await _authPersistenceService.saveLoginState(
         school: widget.selectedSchool,
         role: _role,
@@ -221,11 +226,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       didNavigateAway = true;
-      if (_isStudent) {
-        _openStudentHome(session);
-      } else {
-        _openLecturerHome(session);
-      }
+      _openHome(session);
       return;
     } catch (error) {
       if (!mounted) return;
@@ -330,25 +331,10 @@ class _LoginScreenState extends State<LoginScreen> {
     return '$day/$month/$year';
   }
 
-  void _openStudentHome(AuthSessionModel session) {
+  void _openHome(AuthSessionModel session) {
     Navigator.of(context).pushAndRemoveUntil(
       buildAppPageRoute(
-        StudentHomeScreen(
-          session: session,
-          selectedSchool: widget.selectedSchool,
-        ),
-      ),
-      (route) => false,
-    );
-  }
-
-  void _openLecturerHome(AuthSessionModel session) {
-    Navigator.of(context).pushAndRemoveUntil(
-      buildAppPageRoute(
-        LecturerHomeScreen(
-          session: session,
-          selectedSchool: widget.selectedSchool,
-        ),
+        Portal(session: session, selectedSchool: widget.selectedSchool),
       ),
       (route) => false,
     );
@@ -402,6 +388,17 @@ class _LoginScreenState extends State<LoginScreen> {
                               _buildTopBar(),
                               const SizedBox(height: 14),
                               _buildHeader(),
+                              if (feDemoMode) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  'BẢN XEM GIAO DIỆN • DỮ LIỆU GIẢ',
+                                  style: _font(
+                                    size: 11,
+                                    weight: FontWeight.w700,
+                                    color: _primary,
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 22),
                               _buildSchoolCard(),
                               const SizedBox(height: 18),

@@ -27,7 +27,28 @@ class _FakePermissionController implements PermissionGateController {
 }
 
 void main() {
-  testWidgets('blocks the app until permissions are ready', (tester) async {
+  testWidgets('Bluetooth off allows continuing without sensors', (
+    tester,
+  ) async {
+    final controller = _FakePermissionController(
+      const PermissionGateSnapshot(PermissionGateState.bluetoothDisabled),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PermissionGate(
+          controller: controller,
+          child: const Text('APP_READY'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tiếp tục không cần BLE/GPS'));
+    await tester.pumpAndSettle();
+    expect(find.text('APP_READY'), findsOneWidget);
+    expect(controller.permissionRequests, 0);
+  });
+
+  testWidgets('allows granting permissions before continuing', (tester) async {
     final controller = _FakePermissionController(
       const PermissionGateSnapshot(
         PermissionGateState.locationPermissionRequired,

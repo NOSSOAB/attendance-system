@@ -54,6 +54,9 @@ async function bootstrap() {
     allowedHeaders: ['Authorization', 'Content-Type'],
   });
 
-  await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
+  await app.listen(
+    Number(process.env.PORT ?? 3000),
+    process.env.API_BIND_HOST?.trim() || '0.0.0.0',
+  );
 }
 void bootstrap();

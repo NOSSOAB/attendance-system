@@ -4,7 +4,7 @@
 
 [Đăng nhập và phân quyền](docs/architecture/11-mot-app-hai-vai-tro.md) · [Sinh viên](docs/architecture/03-luong-diem-danh-sinh-vien.md) · [Giảng viên](docs/architecture/07-luong-giang-vien.md) · [Triển khai laptop](docs/architecture/09-trien-khai-he-thong.md)
 
-SmartAttendance dùng một ứng dụng Android cho sinh viên và giảng viên. Điện thoại xử lý hình ảnh. API NestJS trên laptop kiểm tra danh tính, phiên học và dữ liệu vị trí trước khi ghi điểm danh vào PostgreSQL.
+SmartAttendance dùng một ứng dụng Android cho sinh viên và giảng viên. Điện thoại xử lý hình ảnh. API NestJS trên laptop kiểm tra danh tính, quyền tham dự và trạng thái phiên trước khi ghi điểm danh vào PostgreSQL.
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
 
 - Docker Engine và Docker Compose để chạy các dịch vụ máy chủ.
 - Node.js để chạy backend trực tiếp.
-- Flutter SDK để chạy ứng dụng sinh viên.
+- Flutter SDK để chạy ứng dụng chung cho sinh viên và giảng viên.
 - PostgreSQL đã có dữ liệu hoặc quyền để migration tạo database mới.
 
 ## Cấu hình môi trường
@@ -104,6 +104,7 @@ Mở một cửa sổ dòng lệnh khác:
 ```powershell
 cd apps/frontend_student
 flutter pub get
+python scripts/prepare_mobile_models.py
 flutter run
 ```
 
@@ -141,17 +142,16 @@ $env:FACE_DATABASE_URL = "postgresql://<người-dùng>:<mật-khẩu>@<máy-ch�
 Container này thuộc profile `legacy-face` và không chạy trong stack mobile-first
 mặc định. Khi chủ động bật profile, Dockerfile tải model cần thiết lúc build.
 
-## Điểm danh BLE
+## Điểm danh bằng khuôn mặt
 
-Ứng dụng Flutter có hai chế độ quét BLE:
+Khi sinh viên bấm **Điểm danh ngay**, ứng dụng mở camera và thu BLE, GPS song song.
+Ngay khi xác minh mặt thành công, ứng dụng gửi một lần các tín hiệu đã có cùng mã phiên.
+Nếu thiếu tín hiệu, giảng viên vẫn thấy trạng thái tương ứng trong danh sách lớp.
+Ứng dụng chỉ báo thành công sau khi máy chủ xác nhận đã ghi nhận điểm danh.
 
-- Chế độ mô phỏng: `--dart-define=USE_MOCK_BLE=true`.
-- Chế độ thiết bị thật: `--dart-define=USE_MOCK_BLE=false`.
-
-Với ESP32-C6 hiện tại, app đọc token trong manufacturer data và gửi tới API.
-Backend xác thực AES-GCM bằng khóa riêng theo từng board, kiểm phòng đã đăng ký,
-cường độ tín hiệu và thời điểm quét. Chế độ mô phỏng không được API production
-chấp nhận. Xem [mô hình GPS và BLE](docs/architecture/05-gps-va-ble-esp32-c6.md).
+Máy chủ xác thực token ESP32-C6 bằng AES-GCM và đối chiếu phòng. Độ mới và
+sai số GPS chỉ dùng để đánh giá chất lượng vị trí. Xem [luồng điểm danh](docs/architecture/03-luong-diem-danh-sinh-vien.md)
+và [trạng thái BLE và GPS](docs/architecture/05-gps-va-ble-esp32-c6.md).
 
 ## Tài khoản demo
 

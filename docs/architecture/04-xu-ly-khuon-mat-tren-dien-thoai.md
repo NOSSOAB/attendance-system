@@ -33,6 +33,6 @@ flowchart LR
   C --> D[("MobileFaceIdentity")]
 ```
 
-API truy xuất mẫu theo người đang đăng nhập. Xác minh mặt thành công là một điều kiện để điểm danh. Kết quả còn phụ thuộc phiên, BLE và GPS.
+API truy xuất mẫu theo người đang đăng nhập. Xác minh mặt thành công là một điều kiện để điểm danh. Máy chủ còn kiểm tra quyền tham dự, thời hạn phiên và điểm danh trùng. BLE và GPS chỉ bổ sung thông tin để giảng viên đối chiếu.
 
 [Mục lục](README.md) · [03. Luồng điểm danh sinh viên](03-luong-diem-danh-sinh-vien.md) · [05. Vị trí và thiết bị phòng học](05-gps-va-ble-esp32-c6.md)

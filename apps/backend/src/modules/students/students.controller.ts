@@ -1,3 +1,4 @@
+import { LeaveRequestDto } from '../leave/leave.dto';
 import {
   Body,
   Controller,
@@ -27,6 +28,16 @@ import { StudentsService } from './students.service';
 @Roles('student')
 export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
+
+  @Get('leave-requests')
+  leaveRequests(@CurrentUser() user: JwtPrincipal) {
+    return this.studentsService.leaveRequests(this.identity(user));
+  }
+
+  @Post('leave-requests')
+  submitLeave(@CurrentUser() user: JwtPrincipal, @Body() body: LeaveRequestDto) {
+    return this.studentsService.submitLeave(this.identity(user), body);
+  }
 
   @Get('home')
   async getStudentHome(@CurrentUser() user: JwtPrincipal) {

@@ -152,6 +152,7 @@ class _PermissionGateState extends State<PermissionGate>
     PermissionGateState.checking,
   );
   bool _isWorking = false;
+  bool _skipped = false;
 
   @override
   void initState() {
@@ -173,7 +174,9 @@ class _PermissionGateState extends State<PermissionGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (!_skipped &&
+        _snapshot.state != PermissionGateState.ready &&
+        state == AppLifecycleState.resumed) {
       unawaited(_refresh());
     }
   }
@@ -221,7 +224,7 @@ class _PermissionGateState extends State<PermissionGate>
 
   @override
   Widget build(BuildContext context) {
-    if (_snapshot.state == PermissionGateState.ready) {
+    if (_skipped || _snapshot.state == PermissionGateState.ready) {
       return widget.child;
     }
 
@@ -274,6 +277,12 @@ class _PermissionGateState extends State<PermissionGate>
                       onPressed: _isWorking ? null : _refresh,
                       child: const Text('Kiểm tra lại'),
                     ),
+                    TextButton(
+                      onPressed: _isWorking
+                          ? null
+                          : () => setState(() => _skipped = true),
+                      child: const Text('Tiếp tục không cần BLE/GPS'),
+                    ),
                   ] else
                     const CircularProgressIndicator(),
                 ],
@@ -305,8 +314,8 @@ class _PermissionGateState extends State<PermissionGate>
           icon: Icons.location_on_outlined,
           title: 'Cho phép sử dụng vị trí',
           description: widget.requireBluetooth
-              ? 'Quyền vị trí được yêu cầu trước khi ứng dụng thực hiện quét BLE.'
-              : 'Ứng dụng cần quyền vị trí để kiểm tra điều kiện điểm danh.',
+              ? 'Vị trí chỉ được gửi kèm kết quả điểm danh nếu có.'
+              : 'Vị trí được gửi kèm kết quả điểm danh nếu có.',
           primaryLabel: _snapshot.permanentlyDenied
               ? 'Mở cài đặt'
               : 'Cấp quyền vị trí',
@@ -318,7 +327,8 @@ class _PermissionGateState extends State<PermissionGate>
         return _GateContent(
           icon: Icons.bluetooth_disabled_rounded,
           title: 'Bluetooth đang tắt',
-          description: 'Hãy bật Bluetooth để tiếp tục sử dụng ứng dụng.',
+          description:
+              'Bạn có thể bật Bluetooth để ghi nhận tín hiệu phòng học.',
           primaryLabel: 'Bật Bluetooth',
           primaryAction: _controller.requestBluetoothOn,
         );

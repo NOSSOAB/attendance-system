@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/api/lecturer_api_service.dart';
+import '../../core/demo/demo_mode.dart';
 import '../../core/api/attendance_changes.dart';
 import '../../shared/models/auth_session_model.dart';
 import '../../core/auth/auth_session_controller.dart';
@@ -2014,7 +2015,11 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
       await file.writeAsBytes(result.bytes, flush: true);
 
       await _loadDashboard(showLoader: false);
-      _showSnack('Đã lưu file Excel tại ${file.path}');
+      _showSnack(
+        feDemoMode
+            ? 'Đã lưu file dữ liệu mẫu tại ${file.path}'
+            : 'Đã lưu file Excel tại ${file.path}',
+      );
     } catch (error) {
       _showSnack(
         error.toString().replaceFirst('Exception: ', ''),

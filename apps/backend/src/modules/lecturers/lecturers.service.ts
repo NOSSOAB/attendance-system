@@ -1,3 +1,4 @@
+import { LeaveService } from '../leave/leave.service';
 import {
   BadRequestException,
   ConflictException,
@@ -49,6 +50,7 @@ type CreateAttendanceSessionBody = {
 };
 
 type SaveAttendanceBody = {
+  keepOpen?: boolean;
   records?: Array<{
     recordId?: number;
     studentId: number;
@@ -97,6 +99,17 @@ type NotificationCreateInput = {
 export class LecturersService {
   private readonly logger = new Logger(LecturersService.name);
   constructor(private readonly prismaTenant: PrismaTenantService) {}
+
+
+  async leaveRequests(query: LecturerBaseQuery) {
+    const ctx = await this.getLecturerContext(query);
+    return new LeaveService(ctx.studentPrisma).list({ schedule: this.buildOwnedScheduleWhere(ctx, false) });
+  }
+
+  async decideLeave(query: LecturerBaseQuery, id: number, approve: boolean) {
+    const ctx = await this.getLecturerContext(query);
+    return new LeaveService(ctx.studentPrisma).decide(id, this.buildOwnedScheduleWhere(ctx, false), ctx.lecturerCode, approve);
+  }
 
   async getLecturerHome(query: LecturerBaseQuery) {
     const context = await this.getLecturerContext(query);
@@ -174,6 +187,30 @@ export class LecturersService {
         },
       ],
     };
+  }
+
+  async calendar(query: LecturerBaseQuery, anchor?: string) {
+    const context = await this.getLecturerContext(query);
+    if (anchor !== undefined && (typeof anchor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(anchor))) {
+      throw new BadRequestException('Ngày xem lịch không hợp lệ');
+    }
+    const day = anchor ? parseSchoolDate(anchor) : new Date();
+    if (!Number.isFinite(day.getTime())) throw new BadRequestException('Ngày không hợp lệ');
+    const { year, month } = schoolDateParts(day);
+    const first = schoolAddDays(schoolStartOfDay(day), 1 - schoolDateParts(day).day);
+    const length = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const classes = await this.getOwnedSchedules(context);
+    const items: { scheduleId: number; date: string }[] = [];
+    // Include adjoining days so a week that crosses a month stays complete.
+    for (let i = -6; i < length + 6; i++) {
+      const date = schoolAddDays(first, i);
+      for (const entry of classes) {
+        if (isScheduleOccurrenceOnDate(entry, date)) {
+          items.push({ scheduleId: entry.id, date: schoolDateKey(date) });
+        }
+      }
+    }
+    return { items };
   }
 
   async getLecturerClasses(query: LecturerBaseQuery) {
@@ -409,6 +446,10 @@ export class LecturersService {
         );
         const studentIds = new Set(students.map((student) => student.id));
         const existingRecordMap = this.getAttendanceRecordMap(session.records);
+        if (body.keepOpen && (session.status !== 'open' ||
+          (session.closesAt && session.closesAt.getTime() <= Date.now()))) {
+          throw new ConflictException('Phiên đã đóng. Vui lòng tải lại danh sách.');
+        }
         const seenStudentIds = new Set<number>();
 
         // Validate the complete batch before performing any record writes.
@@ -432,7 +473,7 @@ export class LecturersService {
               : undefined;
           const actualVersion = existing?.updatedAt?.getTime() ?? null;
           if (expectedVersion === undefined || expectedVersion !== actualVersion ||
-              (item.recordId !== undefined && item.recordId !== existing?.id)) {
+              (item.recordId != null && item.recordId !== existing?.id)) {
             throw new ConflictException(
               `Dữ liệu điểm danh của sinh viên ${item.studentId} đã thay đổi. Vui lòng tải lại danh sách trước khi lưu.`,
             );
@@ -456,7 +497,7 @@ export class LecturersService {
         const missingStudents = students.filter(
           (student) => !existingRecordMap.has(student.id) && !seenStudentIds.has(student.id),
         );
-        if (missingStudents.length > 0) {
+        if (!body.keepOpen && missingStudents.length > 0) {
           await tx.attendanceRecord.createMany({
             data: missingStudents.map((student) => ({
               sessionId: session.id,
@@ -471,7 +512,7 @@ export class LecturersService {
           });
         }
         // Repeated close requests must not keep moving the historical close time.
-        const closedSession = session.status === 'closed'
+        const closedSession = body.keepOpen || session.status === 'closed'
           ? session
           : await tx.attendanceSession.update({
               where: { id: session.id },
@@ -485,7 +526,7 @@ export class LecturersService {
     const savedRecordMap = this.getAttendanceRecordMap(savedRecords);
     const summary = this.summarizeAttendance(students, savedRecordMap);
 
-    await this.createLecturerNotification(context, {
+    if (!body.keepOpen) await this.createLecturerNotification(context, {
       type: 'attendance_closed',
       referenceKey: `attendance_closed:${session.id}`,
       title: 'Phiên điểm danh đã kết thúc',
@@ -686,6 +727,11 @@ export class LecturersService {
       let okCount = 0;
       let reviewCount = 0;
       let absentCount = 0;
+      const riskByStudent = new Map<number, {
+        studentId: number;
+        totalAbsent: number;
+        totalReview: number;
+      }>();
 
       for (const session of scheduleSessions) {
         const recordMap = this.getAttendanceRecordMap(session.records);
@@ -703,10 +749,18 @@ export class LecturersService {
 
           if (statusCode === 'OK') {
             stats.totalOk += 1;
-          } else if (statusCode === 'REVIEW') {
+        } else {
+          const risk = riskByStudent.get(student.id) ?? {
+            studentId: student.id, totalAbsent: 0, totalReview: 0,
+          };
+          if (statusCode === 'REVIEW') {
             stats.totalReview += 1;
+            risk.totalReview += 1;
           } else {
             stats.totalAbsent += 1;
+            risk.totalAbsent += 1;
+          }
+          riskByStudent.set(student.id, risk);
           }
         }
       }
@@ -716,11 +770,13 @@ export class LecturersService {
         courseCode: schedule.course.code,
         courseName: schedule.course.name,
         classCode: this.buildClassCode(schedule),
+        term: schedule.offering?.termName ?? schedule.offering?.termCode ?? null,
         studentCount: classStudents.length,
         totalSessions: scheduleSessions.length,
         okCount,
         reviewCount,
         absentCount,
+        risks: [...riskByStudent.values()],
       };
     });
 
@@ -1130,6 +1186,8 @@ export class LecturersService {
           courseCode: schedule.course.code,
           courseName: schedule.course.name,
           classCode: this.buildClassCode(schedule),
+          credits: schedule.course.credits,
+          term: schedule.offering?.termName ?? schedule.offering?.termCode ?? null,
           studentCount: students.length,
           room: this.normalizeRoomName(schedule.room),
           timeLabel: `${this.weekdayLabel(schedule.dayOfWeek)} • ${schedule.startTime} - ${schedule.endTime}`,
@@ -1561,7 +1619,7 @@ export class LecturersService {
         ? null
         : item.checkInAt
           ? this.parseDateValue(item.checkInAt, 'checkInAt')
-          : (existing?.checkInAt ?? null);
+          : (existing?.checkInAt ?? (item.status === 'OK' ? new Date() : null));
 
     if (item.status === 'OK') {
       return {
@@ -1677,6 +1735,7 @@ export class LecturersService {
     const status = this.getAttendanceDisplay(record);
 
     return {
+      signals: record?.evidence?.signals ?? null,
       recordId: record?.id ?? null,
       updatedAt: record?.updatedAt?.toISOString() ?? null,
       studentId: student.id,

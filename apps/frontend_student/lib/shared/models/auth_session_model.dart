@@ -26,7 +26,11 @@ class AuthSessionModel {
     final ttl = (json['expiresInSeconds'] as num?)?.toInt() ?? 0;
     return AuthSessionModel(
       message: json['message'] as String? ?? 'Đăng nhập thành công',
-      role: userRoleFromValue(json['role'] as String?),
+      role: switch (json['role']) {
+        'student' => UserRole.student,
+        'lecturer' => UserRole.lecturer,
+        _ => throw const FormatException('Vai trò đăng nhập không hợp lệ'),
+      },
       accessToken: token,
       tokenType: json['tokenType'] as String? ?? 'Bearer',
       expiresInSeconds: ttl,

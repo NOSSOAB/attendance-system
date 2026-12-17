@@ -16,15 +16,19 @@ sequenceDiagram
   A->>B: Lấy lịch học
   B-->>A: Buổi học và trạng thái phiên
   SV->>A: Chọn phiên đang mở
-  A->>A: Quét BLE của phòng
-  A->>B: Xin phiên xác minh khuôn mặt
-  B-->>A: Thử thách và mã dùng một lần
-  A->>A: Đo động tác và trích xuất vector
-  A->>B: Gửi vector và bằng chứng đã ký
+  par Xác minh mặt
+    A->>A: Mở camera ngay
+    A->>B: Xin phiên xác minh khuôn mặt
+    B-->>A: Thử thách và mã dùng một lần
+    A->>A: Đo động tác và trích xuất vector
+    A->>B: Gửi vector và bằng chứng đã ký
+  and Tín hiệu bổ sung
+    A->>A: Quét BLE và lấy GPS trong lúc xác minh
+  end
   alt Xác minh đạt
     B-->>A: Xác nhận phiên khuôn mặt
-    A->>A: Lấy GPS
-    A->>B: Gửi mã phiên, BLE, GPS và mã xác minh
+    A->>A: Chốt một lần các tín hiệu đã có, không chờ
+    A->>B: Gửi mã phiên, mã xác minh và trạng thái BLE, GPS
     B->>D: Kiểm tra lại phiên và lưu kết quả
     B-->>A: Trạng thái điểm danh
     A-->>SV: Hiển thị kết quả
@@ -33,7 +37,7 @@ sequenceDiagram
   end
 ```
 
-Ứng dụng chỉ báo đã ghi nhận khi API trả về **present** hoặc **late**. Nếu không tìm thấy thiết bị phòng học khi bắt buộc BLE, app dừng trước bước xác minh.
+Ứng dụng chỉ báo đã ghi nhận khi API trả về **present** hoặc **late**. Thiếu BLE hoặc GPS vẫn có thể điểm danh. Giảng viên thấy trạng thái từng tín hiệu tại thời điểm gửi. Ứng dụng bỏ qua kết quả cảm biến đến sau đó.
 
 Khi mất phản hồi sau khi gửi, bản tích hợp tra cứu lịch sử theo mã phiên. Nếu chưa xác nhận được, người dùng cần kiểm tra lại lịch sử khi có mạng.
 

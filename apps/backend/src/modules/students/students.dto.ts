@@ -220,7 +220,7 @@ export class BleEvidenceDto {
 
   @Type(() => Number)
   @IsInt()
-  @Min(5_000)
+  @Min(1)
   @Max(8_000)
   scanDurationMs!: number;
 }
@@ -256,7 +256,6 @@ export class GpsEvidenceDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  @Max(100)
   accuracyMeters!: number;
 
   @IsISO8601({ strict: true })
@@ -303,8 +302,16 @@ export class AttendanceScanDto {
   @Type(() => FaceEvidenceDto)
   faceEvidence!: FaceEvidenceDto;
 
+  @IsOptional()
   @ValidateNested()
-  @IsDefined()
   @Type(() => GpsEvidenceDto)
-  gpsEvidence!: GpsEvidenceDto;
+  gpsEvidence?: GpsEvidenceDto;
+
+  @IsOptional()
+  @IsIn(['pending', 'unavailable', 'not_found'])
+  bleMissing?: string;
+
+  @IsOptional()
+  @IsIn(['pending', 'unavailable'])
+  gpsMissing?: string;
 }

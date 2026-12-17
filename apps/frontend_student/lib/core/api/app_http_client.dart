@@ -1,6 +1,8 @@
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_session_controller.dart';
+import '../demo/demo_api_client.dart';
+import '../demo/demo_mode.dart';
 
 class SessionExpiredException implements Exception {
   const SessionExpiredException();
@@ -11,7 +13,9 @@ class SessionExpiredException implements Exception {
 /// One timeout and expired-login policy for every API. Mutations are never
 /// retried automatically because a timeout does not prove the server rolled back.
 class AppHttpClient extends http.BaseClient {
-  static final shared = AppHttpClient();
+  static final shared = AppHttpClient(
+    inner: feDemoMode ? DemoApiClient.instance : null,
+  );
   final http.Client _inner;
   final AuthSessionController _sessions;
   final Duration timeout;

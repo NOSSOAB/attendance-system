@@ -1,3 +1,4 @@
+import { LeaveDecisionDto } from '../leave/leave.dto';
 import {
   Body,
   Controller,
@@ -30,9 +31,24 @@ import { LecturersService } from './lecturers.service';
 export class LecturersController {
   constructor(private readonly lecturersService: LecturersService) {}
 
+  @Get('leave-requests')
+  leaveRequests(@CurrentUser() user: JwtPrincipal) {
+    return this.lecturersService.leaveRequests(this.identity(user));
+  }
+
+  @Post('leave-requests/:id/decision')
+  decideLeave(@CurrentUser() user: JwtPrincipal, @Param('id', ParseIntPipe) id: number, @Body() body: LeaveDecisionDto) {
+    return this.lecturersService.decideLeave(this.identity(user), id, body.approve);
+  }
+
   @Get('home')
   async getHome(@CurrentUser() user: JwtPrincipal) {
     return this.lecturersService.getLecturerHome(this.identity(user));
+  }
+
+  @Get('calendar')
+  calendar(@CurrentUser() user: JwtPrincipal, @Query('date') date?: string) {
+    return this.lecturersService.calendar(this.identity(user), date);
   }
 
   @Get('classes')

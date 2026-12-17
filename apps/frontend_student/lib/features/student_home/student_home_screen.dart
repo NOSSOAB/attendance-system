@@ -6,9 +6,11 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/api/face_auth_api_service.dart';
 import '../../core/api/student_home_api_service.dart';
+import '../../core/demo/demo_api_client.dart';
+import '../../core/demo/demo_mode.dart';
 import '../../core/ble/ble_models.dart';
 import '../../core/ble/ble_scanner.dart';
-import '../../core/location/gps_evidence_collector.dart';
+import '../../core/attendance/attendance_signals.dart';
 import '../../shared/models/auth_session_model.dart';
 import '../../core/auth/auth_session_controller.dart';
 import '../../shared/models/school_model.dart';
@@ -18,6 +20,7 @@ import '../../shared/storage/auth_persistence_service.dart';
 import '../auth/login_screen.dart';
 import '../face_verification/face_verification_screen.dart';
 import '../face_verification/mobile_face_verification_screen.dart';
+import '../face_verification/demo_face_verification_screen.dart';
 import 'widgets/student_home_dashboard.dart';
 
 enum _ScheduleViewMode { day, week, month }
@@ -64,8 +67,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       AuthPersistenceService();
   final TextEditingController _feedbackController = TextEditingController();
   late final BleScanner _bleScanner;
-  final GpsEvidenceCollector _gpsEvidenceCollector =
-      const GpsEvidenceCollector();
 
   StudentHomeModel? _homeData;
   bool _isLoading = true;
@@ -111,6 +112,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   Future<void> _scanNearbyRoom() async {
     if (_isNearbyRoomScanning || _isAttendanceSubmitting) return;
+    if (feDemoMode) {
+      _showSmallMessage('Bản demo giao diện không quét BLE thật');
+      return;
+    }
     setState(() {
       _isNearbyRoomScanning = true;
       _nearbyRoomError = null;
@@ -138,30 +143,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         setState(() => _isNearbyRoomScanning = false);
       }
     }
-  }
-
-  Future<BleEvidence> _scanAttendanceBle(StudentScheduleItemModel item) async {
-    final results = await _bleScanner.scan(
-      duration: attendanceBleScanDuration,
-      expected: item.expectedBle,
-    );
-    final matching = results
-        .where(
-          (result) =>
-              (result.c6Token != null &&
-                  (item.expectedBle.deviceIds.isEmpty ||
-                      item.expectedBle.deviceIds.contains(
-                        result.c6DeviceId,
-                      ))) ||
-              (result.beaconId == item.expectedBle.beaconId &&
-                  result.roomId == item.expectedBle.roomId),
-        )
-        .toList();
-    final evidence = selectNearestBle(matching);
-    if (evidence == null) {
-      throw Exception('Không tìm thấy BLE của phòng ${item.room}');
-    }
-    return evidence;
   }
 
   Future<void> _loadHomeData() async {
@@ -1012,57 +993,60 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       return;
     }
 
+    if (feDemoMode) {
+      final completed = await Navigator.of(context).push<bool>(
+        buildAppPageRoute<bool>(
+          DemoFaceVerificationScreen(courseCode: item.courseCode),
+        ),
+      );
+      if (!mounted || completed != true) return;
+      DemoApiClient.instance.markStudentAttendance();
+      _showSmallMessage('Đã điểm danh mô phỏng; không gửi dữ liệu lên máy chủ');
+      await Future.wait<void>([_loadHomeData(), _loadScheduleData()]);
+      return;
+    }
+
     setState(() {
       _isAttendanceSubmitting = true;
     });
 
     try {
-      final BleEvidence? bleEvidence;
-      if (_bleAttendanceEnabled) {
-        _showSmallMessage('Đang quét BLE mới trong 5–8 giây...');
-        bleEvidence = await _scanAttendanceBle(attendanceItem);
-      } else {
-        bleEvidence = null;
-      }
-      if (!mounted) return;
+      final attempt = await AttendanceSignals.during<Object>(
+        scanner: _bleScanner,
+        expected: attendanceItem.expectedBle,
+        verify: () async {
+          final Object? verification;
+          if (_mobileFaceEnabled) {
+            verification = await Navigator.of(context)
+                .push<MobileFaceVerificationResult>(
+                  buildAppPageRoute<MobileFaceVerificationResult>(
+                    MobileFaceVerificationScreen(
+                      accessToken: widget.session.accessToken,
+                      attendanceSessionId: attendanceItem.sessionId!,
+                      courseCode: attendanceItem.courseCode,
+                    ),
+                  ),
+                );
+          } else {
+            verification = await Navigator.of(context)
+                .push<FaceVerificationResult>(
+                  buildAppPageRoute<FaceVerificationResult>(
+                    FaceVerificationScreen(
+                      schoolCode: widget.selectedSchool.code,
+                      mssv: widget.session.user.code,
+                      accessToken: widget.session.accessToken,
+                      attendanceSessionId: attendanceItem.sessionId!,
+                      courseCode: attendanceItem.courseCode,
+                    ),
+                  ),
+                );
+          }
 
-      final Object? verification;
-      if (_mobileFaceEnabled) {
-        verification = await Navigator.of(context)
-            .push<MobileFaceVerificationResult>(
-              buildAppPageRoute<MobileFaceVerificationResult>(
-                MobileFaceVerificationScreen(
-                  accessToken: widget.session.accessToken,
-                  attendanceSessionId: attendanceItem.sessionId!,
-                  courseCode: attendanceItem.courseCode,
-                ),
-              ),
-            );
-      } else {
-        verification = await Navigator.of(context).push<FaceVerificationResult>(
-          buildAppPageRoute<FaceVerificationResult>(
-            FaceVerificationScreen(
-              schoolCode: widget.selectedSchool.code,
-              mssv: widget.session.user.code,
-              accessToken: widget.session.accessToken,
-              attendanceSessionId: attendanceItem.sessionId!,
-              courseCode: attendanceItem.courseCode,
-            ),
-          ),
-        );
-      }
-
-      if (!mounted || verification == null) {
-        return;
-      }
-
-      _showSmallMessage(
-        'Khuôn mặt đã xác minh. Đang kiểm tra vị trí và lưu điểm danh...',
-        duration: const Duration(seconds: 20),
+          return verification;
+        },
       );
-      final gpsEvidence = await _gpsEvidenceCollector.captureCurrentPosition();
-      if (!mounted) return;
-
+      final verification = attempt.proof;
+      if (!mounted || verification == null) return;
       final result = await _studentHomeApiService.scanAttendance(
         schoolCode: widget.selectedSchool.code,
         mssv: widget.session.user.code,
@@ -1079,7 +1063,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         faceShard: verification is FaceVerificationResult
             ? verification.faceShard
             : null,
-        bleEvidence: bleEvidence,
+        signals: attempt.signals,
         faceScore: verification is MobileFaceVerificationResult
             ? verification.similarity
             : verification is FaceVerificationResult &&
@@ -1087,7 +1071,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             ? verification.similarityPercent! / 100
             : null,
         faceVerifiedAt: DateTime.now().toUtc(),
-        gpsEvidence: gpsEvidence,
       );
 
       if (!mounted) return;

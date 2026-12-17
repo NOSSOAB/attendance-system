@@ -2,6 +2,11 @@
     email {$CADDY_EMAIL}
 }
 
+http://127.0.0.1:8081 {
+    bind 127.0.0.1
+    reverse_proxy /ready backend:3000
+}
+
 # Caddy obtains and renews the certificate for SERVER_NAME. It redirects HTTP
 # to HTTPS automatically; the application containers remain private on the
 # Docker network and still communicate over HTTP.
@@ -17,7 +22,7 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
     }
 
-    @health path /health
+    @health path /health /ready
     handle @health {
         reverse_proxy backend:3000
     }

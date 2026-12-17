@@ -506,6 +506,7 @@ async function upsertStudentTenant(school) {
     }
 
     const scheduleIdsByCourseCode = new Map();
+    const courseIdsByCode = new Map();
 
     for (const course of courseSeeds) {
       const courseResult = await client.query(
@@ -522,6 +523,7 @@ async function upsertStudentTenant(school) {
         [schoolId, facultyId, course.code, course.name, course.credits],
       );
       const courseId = courseResult.rows[0].id;
+      courseIdsByCode.set(course.code, courseId);
 
       await client.query(
         `
@@ -532,9 +534,29 @@ async function upsertStudentTenant(school) {
         [studentId, courseId],
       );
 
+      const sourceId = `${school.code}:${course.code}:${school.classCode}`;
+      // Adopt a schedule made by older demo seeds when its meeting key is
+      // identical. Otherwise the legacy unique index rejects the first run
+      // after adding the stable source ID.
+      await client.query(
+        `UPDATE "Schedule" SET "sourceSystem"='demo-auth', "sourceId"=$1
+         WHERE id=(
+           SELECT id FROM "Schedule"
+           WHERE "courseId"=$2 AND "classId"=$3 AND "dayOfWeek"=$4
+             AND "startTime"=$5 AND "endTime"=$6 AND "room"=$7
+             AND "offeringId" IS NULL AND "sourceSystem" IS NULL
+           ORDER BY id DESC LIMIT 1
+         ) AND NOT EXISTS (
+           SELECT 1 FROM "Schedule" WHERE "sourceSystem"='demo-auth' AND "sourceId"=$1
+         )`,
+        [sourceId, courseId, classId, course.dayOfWeek, course.startTime, course.endTime, course.room],
+      );
+
       const scheduleResult = await client.query(
         `
           INSERT INTO "Schedule" (
+            "sourceSystem",
+            "sourceId",
             "courseId",
             "classId",
             "lecturerId",
@@ -543,21 +565,21 @@ async function upsertStudentTenant(school) {
             "endTime",
             "room"
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7)
-          ON CONFLICT (
-            "courseId",
-            "classId",
-            "dayOfWeek",
-            "startTime",
-            "endTime",
-            "room"
-          )
-          WHERE "offeringId" IS NULL
+          VALUES ('demo-auth', $1, $2, $3, $4, $5, $6, $7, $8)
+          ON CONFLICT ("sourceSystem", "sourceId")
           DO UPDATE SET
-            "lecturerId" = EXCLUDED."lecturerId"
+            "courseId" = EXCLUDED."courseId",
+            "classId" = EXCLUDED."classId",
+            "lecturerId" = EXCLUDED."lecturerId",
+            "dayOfWeek" = EXCLUDED."dayOfWeek",
+            "startTime" = EXCLUDED."startTime",
+            "endTime" = EXCLUDED."endTime",
+            "room" = EXCLUDED."room",
+            "isActive" = true
           RETURNING "id"
         `,
         [
+          sourceId,
           courseId,
           classId,
           lecturerIds.get(course.lecturerCode) ?? null,
@@ -572,6 +594,19 @@ async function upsertStudentTenant(school) {
     }
 
     const demoScheduleIds = [...scheduleIdsByCourseCode.values()];
+
+    // Older demo seeds used a time-dependent meeting key and could leave
+    // duplicate active schedules. Retire those only when explicitly requested
+    // for a disposable preview database; keep their historical records.
+    if (process.env.DEMO_SEED_RETIRE_LEGACY_SCHEDULES === 'true') {
+      await client.query(
+        `UPDATE "Schedule" SET "isActive"=false
+         WHERE "classId"=$1 AND "courseId"=ANY($2::int[])
+           AND "offeringId" IS NULL
+           AND "sourceSystem" IS NULL AND "sourceId" IS NULL`,
+        [classId, [...courseIdsByCode.values()]],
+      );
+    }
 
     if (demoScheduleIds.length > 0) {
       await client.query(

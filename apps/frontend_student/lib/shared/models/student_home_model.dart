@@ -129,6 +129,7 @@ class StudentScheduleItemModel {
   final int id;
   final int? sessionId;
   final String courseCode;
+  final String? classSectionCode;
   final String courseName;
   final int credits;
   final String room;
@@ -148,6 +149,7 @@ class StudentScheduleItemModel {
     required this.id,
     required this.sessionId,
     required this.courseCode,
+    this.classSectionCode,
     required this.courseName,
     required this.credits,
     required this.room,
@@ -173,6 +175,7 @@ class StudentScheduleItemModel {
     return StudentScheduleItemModel(
       id: json['id'] as int? ?? json['scheduleId'] as int? ?? 0,
       sessionId: json['sessionId'] as int?,
+      classSectionCode: json['classSectionCode'] as String?,
       courseCode: json['courseCode'] as String? ?? '',
       courseName: json['courseName'] as String? ?? '',
       credits: json['credits'] as int? ?? 0,

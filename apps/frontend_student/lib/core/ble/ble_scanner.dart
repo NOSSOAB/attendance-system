@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'ble_models.dart';
 
@@ -23,6 +24,7 @@ abstract class BleScanner {
   Future<List<BleEvidence>> scan({
     required Duration duration,
     BleExpectation? expected,
+    void Function(BleEvidence)? onReading,
   });
 
   Future<void> cancel();
@@ -42,6 +44,7 @@ class MockBleScanner implements BleScanner {
   Future<List<BleEvidence>> scan({
     required Duration duration,
     BleExpectation? expected,
+    void Function(BleEvidence)? onReading,
   }) async {
     if (kReleaseMode) {
       throw StateError('BLE giả lập không được dùng trong bản phát hành');
@@ -176,9 +179,7 @@ BleEvidence? mapC6Advertisement({
 }) {
   final payload = manufacturerData[0xffff];
   if (payload == null) return null;
-  final bytes = payload.length == 24
-      ? <int>[0xff, 0xff, ...payload]
-      : payload;
+  final bytes = payload.length == 24 ? <int>[0xff, 0xff, ...payload] : payload;
   if (bytes.length != 26 || bytes[0] != 0xff || bytes[1] != 0xff) {
     return null;
   }
@@ -205,6 +206,7 @@ class RealBleScanner implements BleScanner {
   Future<List<BleEvidence>> scan({
     required Duration duration,
     BleExpectation? expected,
+    void Function(BleEvidence)? onReading,
   }) async {
     if (_disposed) {
       throw StateError('BLE scanner đã được đóng');
@@ -216,6 +218,16 @@ class RealBleScanner implements BleScanner {
     }
 
     final generation = ++_generation;
+    // Do not trigger a permission dialog over an active camera.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (!await Permission.bluetoothScan.isGranted ||
+          !await Permission.bluetoothConnect.isGranted) {
+        throw StateError('Chưa cấp quyền Bluetooth');
+      }
+      if (_disposed || generation != _generation) {
+        throw const BleScanCancelledException();
+      }
+    }
     final scanStartedAt = DateTime.now().toUtc();
     final evidenceByDevice = <String, BleEvidence>{};
     final candidates = <String, ScanResult>{};
@@ -241,6 +253,7 @@ class RealBleScanner implements BleScanner {
             final current = evidenceByDevice[deviceId];
             if (current == null || c6Evidence.rssi > current.rssi) {
               evidenceByDevice[deviceId] = c6Evidence;
+              onReading?.call(c6Evidence);
             }
             continue;
           }

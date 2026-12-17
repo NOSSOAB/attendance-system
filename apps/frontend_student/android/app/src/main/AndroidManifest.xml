@@ -31,14 +31,14 @@
         tools:node="remove" />
     <uses-feature
         android:name="android.hardware.camera.front"
-        android:required="true" />
+        android:required="${cameraRequired}" />
 
     <application
-        android:label="Smart Attendance 2"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"

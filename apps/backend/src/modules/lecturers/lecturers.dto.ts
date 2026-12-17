@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -92,6 +93,10 @@ export class SaveAttendanceRecordDto {
 }
 
 export class SaveAttendanceDto {
+  @IsOptional()
+  @IsBoolean()
+  keepOpen?: boolean;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => SaveAttendanceRecordDto)

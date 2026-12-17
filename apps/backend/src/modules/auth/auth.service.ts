@@ -4,7 +4,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 import {
   PrismaTenantService,
@@ -12,6 +13,8 @@ import {
 } from '../../database/prisma/prisma-tenant.service';
 import { PrismaService } from '../../database/prisma/prisma.service';
 import type { AuthRole } from './auth.types';
+
+const derivePassword = promisify<string, string, number, Buffer>(scrypt);
 
 type LoginPayload = {
   schoolCode: string;
@@ -92,7 +95,7 @@ export class AuthService {
 
     if (
       !student.account?.passwordHash ||
-      !this.verifyPassword(password, student.account.passwordHash)
+      !(await this.verifyPassword(password, student.account.passwordHash))
     ) {
       throw new UnauthorizedException(
         'Sai th\u00f4ng tin \u0111\u0103ng nh\u1eadp',
@@ -150,7 +153,7 @@ export class AuthService {
 
     if (
       !lecturer.account?.passwordHash ||
-      !this.verifyPassword(password, lecturer.account.passwordHash)
+      !(await this.verifyPassword(password, lecturer.account.passwordHash))
     ) {
       throw new UnauthorizedException(
         'Sai th\u00f4ng tin \u0111\u0103ng nh\u1eadp',
@@ -310,7 +313,7 @@ export class AuthService {
     password: string,
     lastLoginAt: Date | null,
   ) {
-    const passwordHash = this.hashPassword(password);
+    const passwordHash = await this.hashPassword(password);
 
     await prisma.studentAccount.upsert({
       where: {
@@ -334,7 +337,7 @@ export class AuthService {
     password: string,
     lastLoginAt: Date | null,
   ) {
-    const passwordHash = this.hashPassword(password);
+    const passwordHash = await this.hashPassword(password);
     const lecturerPrisma = prisma as PrismaClient & {
       lecturerAccount: {
         upsert: (args: Record<string, unknown>) => Promise<any>;
@@ -357,13 +360,13 @@ export class AuthService {
     });
   }
 
-  private hashPassword(password: string) {
+  private async hashPassword(password: string) {
     const salt = randomBytes(16).toString('hex');
-    const hash = scryptSync(password, salt, 64).toString('hex');
-    return `${salt}:${hash}`;
+    const hash = await derivePassword(password, salt, 64);
+    return `${salt}:${hash.toString('hex')}`;
   }
 
-  private verifyPassword(password: string, storedHash: string) {
+  private async verifyPassword(password: string, storedHash: string) {
     const [salt, expectedHex, extra] = storedHash.split(':');
     if (!salt || !expectedHex || extra) {
       return false;
@@ -371,7 +374,7 @@ export class AuthService {
 
     try {
       const expected = Buffer.from(expectedHex, 'hex');
-      const actual = scryptSync(password, salt, expected.length);
+      const actual = await derivePassword(password, salt, expected.length);
       return (
         expected.length > 0 &&
         actual.length === expected.length &&

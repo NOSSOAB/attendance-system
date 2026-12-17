@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../demo/demo_mode.dart';
+
 class ApiConfig {
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -9,6 +11,7 @@ class ApiConfig {
   );
 
   static String get baseUrl {
+    if (feDemoMode) return 'https://offline-demo.invalid';
     if (_configuredBaseUrl.isNotEmpty) {
       return _validatedUrl(_configuredBaseUrl);
     }

@@ -25,6 +25,18 @@ export class PrismaTenantService implements OnModuleDestroy {
     return client;
   }
 
+  async checkConfiguredConnections() {
+    const clients = new Set<PrismaClient>();
+    for (const [key, value] of Object.entries(process.env)) {
+      const tenant = /^([A-Z0-9_]+)_(STUDENT|LECTURER)_DATABASE_URL$/.exec(key);
+      if (tenant && value?.trim()) {
+        const role = tenant[2] === 'STUDENT' ? 'student' : 'lecturer';
+        clients.add(this.getClient(tenant[1], role));
+      }
+    }
+    await Promise.all([...clients].map((client) => client.$queryRaw`SELECT 1`));
+  }
+
   async onModuleDestroy() {
     await Promise.all(
       [...this.clients.values()].map(async (client) => client.$disconnect()),

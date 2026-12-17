@@ -1,3 +1,5 @@
+import type { LeaveRequestDto } from '../leave/leave.dto';
+import { LeaveService } from '../leave/leave.service';
 import {
   BadRequestException,
   Injectable,
@@ -9,12 +11,11 @@ import type {
   AttendanceDecision,
   AttendanceEvidence,
   AttendanceFailureReason,
-  BleEvidence,
 } from '../attendance/attendance.domain';
 import { decideAttendance } from '../attendance/attendance-decision.engine';
 import { lockAttendanceSession } from '../attendance/attendance-session-lock';
 import { BleTestConfig } from '../attendance/ble-test.config';
-import { verifyBleC6Token } from '../attendance/ble-c6-verifier';
+import { assessSignals } from '../attendance/attendance-signals';
 import {
   parseSchoolDate,
   schoolAddDays,
@@ -102,13 +103,23 @@ type DerivedHistoryStatus = {
 
 @Injectable()
 export class StudentsService {
-  private readonly requireBle = process.env.ATTENDANCE_REQUIRE_BLE !== 'false';
-
   constructor(
     private readonly prismaTenant: PrismaTenantService,
     private readonly faceAuth: FaceAuthService,
     private readonly mobileFaceAuth: MobileFaceAuthService,
   ) {}
+
+
+  async leaveRequests(query: StudentQuery) {
+    const ctx = await this.getStudentContext(query);
+    return new LeaveService(ctx.prisma).list({ studentId: ctx.student.id });
+  }
+
+  async submitLeave(query: StudentQuery, body: LeaveRequestDto) {
+    const ctx = await this.getStudentContext(query);
+    const access = await this.getStudentOfferingAccess(ctx);
+    return new LeaveService(ctx.prisma).submit(ctx.student.id, this.buildStudentScheduleWhere(ctx, access, true), body);
+  }
 
   async getStudentHome(query: StudentQuery) {
     const context = await this.getStudentContext(query);
@@ -227,12 +238,12 @@ export class StudentsService {
 
     if (
       session.status !== 'open' ||
-      (closesAt && closesAt.getTime() < now.getTime())
+      (closesAt && closesAt.getTime() <= now.getTime())
     ) {
       throw new BadRequestException('Buổi học này không còn mở điểm danh');
     }
 
-    if (session.records[0]?.scanResult === 'success') {
+    if (session.records[0]?.scanResult === 'success' || session.records[0]?.scanResult === 'manual') {
       throw new BadRequestException('Sinh viên đã điểm danh trong phiên này');
     }
 
@@ -279,11 +290,11 @@ export class StudentsService {
     }
     if (
       session.status !== 'open' ||
-      (closesAt && closesAt.getTime() < now.getTime())
+      (closesAt && closesAt.getTime() <= now.getTime())
     ) {
       throw new BadRequestException('Buổi học này không còn mở điểm danh');
     }
-    if (session.records[0]?.scanResult === 'success') {
+    if (session.records[0]?.scanResult === 'success' || session.records[0]?.scanResult === 'manual') {
       throw new BadRequestException('Sinh viên đã điểm danh trong phiên này');
     }
     const identityKey = context.student.faceIdentityKey?.trim();
@@ -427,8 +438,6 @@ export class StudentsService {
     }
 
     const now = new Date();
-    const closed = this.attendanceWindowRejection(session, now);
-    if (closed) return closed;
 
     const mobileFaceSessionId = body.mobileFaceSessionId?.trim();
     const usingMobileFace = Boolean(mobileFaceSessionId);
@@ -445,10 +454,15 @@ export class StudentsService {
     }
 
     const currentRecord = session.records[0] ?? null;
-    if (
-      currentRecord?.scanResult === 'success' &&
-      currentRecord.faceSessionId !== faceSessionId
-    ) {
+    // A response can be lost after commit. Return the stored decision for the
+    // same student, session and proof, without trying to consume the proof again.
+    if (currentRecord?.faceSessionId === faceSessionId &&
+        ['success', 'failed', 'flagged'].includes(currentRecord.scanResult)) {
+      return this.replayedAttendance(currentRecord);
+    }
+    const closed = this.attendanceWindowRejection(session, now);
+    if (closed) return closed;
+    if (currentRecord?.scanResult === 'success' || currentRecord?.scanResult === 'manual') {
       return this.buildAttendanceDecision(
         'rejected_duplicate',
         null,
@@ -458,92 +472,11 @@ export class StudentsService {
       );
     }
 
-    const expectedBle = BleTestConfig.fromSession(session);
-    const bleFailure = this.requireBle
-      ? BleTestConfig.validate(body.bleEvidence, expectedBle, session)
-      : null;
-    if (!bleFailure && body.bleEvidence?.c6Token) {
-      const beacon = verifyBleC6Token(body.bleEvidence.c6Token);
-      if (beacon) {
-        body.bleEvidence = {
-          ...body.bleEvidence,
-          beaconId: beacon.beaconId,
-          roomId: beacon.roomId,
-        };
-      }
+    if (body.faceEvidence?.verified !== true) {
+      throw new BadRequestException('Thiếu xác nhận khuôn mặt');
     }
-    const gpsCapturedAt = this.parseOptionalDate(body.gpsEvidence?.capturedAt);
-    const gpsIsFresh =
-      gpsCapturedAt !== null &&
-      Math.abs(now.getTime() - gpsCapturedAt.getTime()) <= 2 * 60 * 1000 &&
-      typeof body.gpsEvidence?.accuracyMeters === 'number' &&
-      body.gpsEvidence.accuracyMeters <= 100;
-    const evidenceFailure: AttendanceFailureReason | null =
-      bleFailure ??
-      (body.faceEvidence?.verified === true && gpsIsFresh
-        ? null
-        : 'INVALID_EVIDENCE');
-    if (evidenceFailure) {
-      const flaggedData = this.buildFlaggedRecordData(
-        body,
-        evidenceFailure,
-      );
-      const saveResult = await this.saveAttendanceAttempt(
-        context,
-        session.id,
-        flaggedData,
-      );
+    const signals = assessSignals(body, session, now);
 
-      if (!usingMobileFace) {
-        await this.faceAuth.deleteSession(
-          faceShard!,
-          faceSessionId,
-          faceSessionToken!,
-        );
-      }
-
-      if (saveResult.outcome === 'closed') return saveResult.decision;
-      if (saveResult.outcome === 'duplicate') {
-        return this.buildAttendanceDecision(
-          'rejected_duplicate',
-          null,
-          now,
-          'Sinh viên đã điểm danh trong phiên này',
-          false,
-        );
-      }
-
-      const savedRecord = saveResult.record;
-      return {
-        ...this.buildAttendanceDecision(
-          'flagged',
-          evidenceFailure,
-          now,
-          this.attendanceFailureMessage(evidenceFailure),
-          true,
-        ),
-        scanState: 'flagged',
-        expectedBle,
-        historyItem: this.mapHistoryItem(
-          session,
-          savedRecord,
-          this.deriveHistoryStatus(savedRecord),
-        ),
-      };
-    }
-    if (
-      currentRecord?.faceSessionId === faceSessionId &&
-      ['success', 'failed', 'flagged'].includes(currentRecord.scanResult)
-    ) {
-      const wasSuccessful = currentRecord.scanResult === 'success';
-      return {
-        message: wasSuccessful
-          ? 'Điểm danh thành công'
-          : 'Điểm danh thất bại, vui lòng thử lại',
-        scanState: currentRecord.scanResult,
-        canRetry: !wasSuccessful,
-      };
-    }
     const expectedIdentity = context.student.faceIdentityKey?.trim();
     if (!expectedIdentity) {
       throw new BadRequestException(
@@ -607,8 +540,8 @@ export class StudentsService {
             faceSimilarity: similarity,
             faceVerifiedAt:
               this.parseOptionalDate(body.faceEvidence?.verifiedAt) ?? now,
-            ...this.buildBleRecordData(body.bleEvidence!),
-            evidence: this.buildEvidenceJson(body),
+            ...this.buildBleRecordData(signals.bleEvidence),
+            evidence: signals,
             decisionReason: null,
             checkInAt: now,
             lastFailureReason: null,
@@ -621,8 +554,8 @@ export class StudentsService {
             faceSimilarity: similarity,
             faceVerifiedAt:
               this.parseOptionalDate(body.faceEvidence?.verifiedAt) ?? now,
-            ...this.buildBleRecordData(body.bleEvidence!),
-            evidence: this.buildEvidenceJson(body),
+            ...this.buildBleRecordData(signals.bleEvidence),
+            evidence: signals,
             decisionReason: 'FACE_VERIFICATION_FAILED',
             checkInAt: null,
             lastFailureReason: 'FACE_VERIFICATION_FAILED',
@@ -665,16 +598,7 @@ export class StudentsService {
     }
 
     const savedRecord = saveResult.record;
-    if (saveResult.outcome === 'replayed') {
-      const accepted = savedRecord.scanResult === 'success';
-      return {
-        message: accepted
-          ? 'Điểm danh thành công'
-          : 'Điểm danh thất bại, vui lòng thử lại',
-        scanState: savedRecord.scanResult,
-        canRetry: !accepted,
-      };
-    }
+    if (saveResult.outcome === 'replayed') return this.replayedAttendance(savedRecord);
 
     const historyItem = this.mapHistoryItem(
       session,
@@ -940,6 +864,7 @@ export class StudentsService {
             sessionId: session?.id ?? null,
             courseCode: schedule.course.code,
             courseName: schedule.course.name,
+            credits: schedule.course.credits,
             classSectionCode: schedule.offering?.code ?? schedule.course.code,
             offeringCode: schedule.offering?.code ?? null,
             termCode: schedule.offering?.termCode ?? null,
@@ -1079,6 +1004,8 @@ export class StudentsService {
   ) {
     return {
       sessionId: session.id,
+      credits: session.schedule.course.credits,
+      term: session.schedule.offering?.termName ?? session.schedule.offering?.termCode ?? null,
       courseCode: session.schedule.course.code,
       courseName: session.schedule.course.name,
       lecturerName:
@@ -1125,24 +1052,13 @@ export class StudentsService {
     };
   }
 
-  private buildFlaggedRecordData(
-    body: AttendanceScanBody,
-    reason: AttendanceFailureReason,
-  ) {
+  private replayedAttendance(record: Pick<AttendanceRecord, 'status' | 'scanResult'>) {
+    const accepted = record.scanResult === 'success';
     return {
-      status: 'needs_review',
-      scanResult: 'flagged',
-      faceSessionId: body.faceSessionId?.trim() || null,
-      faceSimilarity:
-        typeof body.faceEvidence?.score === 'number'
-          ? body.faceEvidence.score
-          : null,
-      faceVerifiedAt: this.parseOptionalDate(body.faceEvidence?.verifiedAt),
-      ...this.buildBleRecordData(body.bleEvidence ?? null),
-      evidence: this.buildEvidenceJson(body),
-      checkInAt: null,
-      decisionReason: reason,
-      lastFailureReason: reason,
+      message: accepted ? 'Điểm danh thành công' : 'Điểm danh chưa được chấp nhận',
+      status: accepted ? record.status : record.scanResult,
+      scanState: record.scanResult,
+      canRetry: !accepted,
     };
   }
 
@@ -1154,7 +1070,7 @@ export class StudentsService {
     if (
       session?.status === 'open' &&
       !opensLater &&
-      (!session.closesAt || session.closesAt >= now)
+      (!session.closesAt || session.closesAt > now)
     ) {
       return undefined;
     }
@@ -1167,7 +1083,7 @@ export class StudentsService {
     );
   }
 
-  private buildBleRecordData(evidence: BleEvidence | null) {
+  private buildBleRecordData(evidence: ReturnType<typeof assessSignals>['bleEvidence']) {
     return {
       bleBeaconId: evidence?.beaconId?.trim() || null,
       bleRoomId: evidence?.roomId?.trim() || null,
@@ -1181,19 +1097,6 @@ export class StudentsService {
           ? Math.round(evidence.scanDurationMs)
           : null,
     };
-  }
-
-  private buildEvidenceJson(body: AttendanceScanBody) {
-    const bleEvidence = body.bleEvidence ? { ...body.bleEvidence } : null;
-    // Keep the authenticated room metadata, not a reusable radio token.
-    if (bleEvidence) delete bleEvidence.c6Token;
-    return JSON.parse(
-      JSON.stringify({
-        bleEvidence,
-        faceEvidence: body.faceEvidence ?? null,
-        gpsEvidence: body.gpsEvidence ?? null,
-      }),
-    );
   }
 
   private parseOptionalDate(value?: string | null) {
@@ -1261,7 +1164,7 @@ export class StudentsService {
     if (
       session.status === 'open' &&
       (!openedAt || openedAt <= now) &&
-      (!closesAt || closesAt >= now)
+      (!closesAt || closesAt > now)
     ) {
       return {
         code: 'open',
@@ -1316,14 +1219,13 @@ export class StudentsService {
         where: { sessionId_studentId: key },
       });
       if (
-        notification &&
         data.faceSessionId &&
         existing?.faceSessionId === data.faceSessionId &&
         ['success', 'failed', 'flagged'].includes(existing.scanResult)
       ) {
         return { outcome: 'replayed', record: existing };
       }
-      if (existing?.scanResult === 'success') return { outcome: 'duplicate' };
+      if (existing?.scanResult === 'success' || existing?.scanResult === 'manual') return { outcome: 'duplicate' };
 
       const attempt = { ...data, scanAttempts: (existing?.scanAttempts ?? 0) + 1 };
       const record = existing

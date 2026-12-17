@@ -57,6 +57,14 @@ describe('AttendanceScanDto', () => {
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
+  it('accepts missing sensors alongside a mobile proof', async () => {
+    const dto = plainToInstance(AttendanceScanDto, {
+      sessionId: 9, mobileFaceSessionId: 'mobile-session-123456',
+      faceEvidence: evidence.faceEvidence, bleMissing: 'pending', gpsMissing: 'unavailable',
+    });
+    expect(await validate(dto, { whitelist: true, forbidNonWhitelisted: true })).toHaveLength(0);
+  });
+
   it('still requires all legacy face fields when mobile session is absent', async () => {
     const dto = plainToInstance(AttendanceScanDto, {
       sessionId: 9,

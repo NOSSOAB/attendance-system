@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/models/user_role.dart';
 import '../../shared/navigation/app_page_route.dart';
 import '../../shared/storage/auth_persistence_service.dart';
 import '../auth/login_screen.dart';
-import '../lecturer_home/lecturer_home_screen.dart';
+import '../portal.dart';
 import '../school_select/school_select_screen.dart';
-import '../student_home/student_home_screen.dart';
 
 class AppSplashScreen extends StatefulWidget {
   const AppSplashScreen({super.key});
@@ -71,17 +69,7 @@ class _AppSplashScreenState extends State<AppSplashScreen>
     }
 
     if (state.hasSavedSession) {
-      if (state.role == UserRole.student) {
-        return StudentHomeScreen(
-          session: state.session!,
-          selectedSchool: state.school,
-        );
-      }
-
-      return LecturerHomeScreen(
-        session: state.session!,
-        selectedSchool: state.school,
-      );
+      return Portal(session: state.session!, selectedSchool: state.school);
     }
 
     return LoginScreen(

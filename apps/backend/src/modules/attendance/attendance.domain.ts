@@ -44,6 +44,8 @@ export type GpsEvidence = {
 };
 
 export type AttendanceEvidence = {
+  bleMissing?: string;
+  gpsMissing?: string;
   bleEvidence?: BleEvidence | null;
   faceEvidence?: FaceEvidence | null;
   gpsEvidence?: GpsEvidence | null;

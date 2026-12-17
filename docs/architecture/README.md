@@ -1,6 +1,6 @@
 # SmartAttendance · Sơ đồ kiến trúc và luồng sử dụng
 
-SmartAttendance dùng một ứng dụng Android cho sinh viên và giảng viên. Điện thoại xử lý hình ảnh. API NestJS trên laptop kiểm tra danh tính, phiên học và dữ liệu vị trí trước khi ghi điểm danh vào PostgreSQL.
+SmartAttendance dùng một ứng dụng Android cho sinh viên và giảng viên. Điện thoại xử lý hình ảnh. API NestJS trên laptop kiểm tra danh tính, quyền tham dự và phiên học trước khi ghi điểm danh vào PostgreSQL. Trạng thái BLE và GPS được lưu kèm để giảng viên đối chiếu.
 
 ```mermaid
 flowchart LR

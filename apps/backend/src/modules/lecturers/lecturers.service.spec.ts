@@ -21,6 +21,17 @@ describe('LecturersService', () => {
     service = module.get<LecturersService>(LecturersService);
   });
 
+  it('shows optional signal statuses without exposing coordinates or changing presence', () => {
+    const signals = { ble: 'not_found', gps: 'imprecise' };
+    const row = service['mapAttendanceStudent'](
+      { id: 1, mssv: 'SV1', fullName: 'Test' },
+      { status: 'present', evidence: { signals, gpsEvidence: { latitude: 21 } } },
+    );
+    expect(row).toMatchObject({ status: { code: 'OK' }, signals });
+    expect(row).not.toHaveProperty('evidence');
+    expect(row).not.toHaveProperty('gpsEvidence');
+  });
+
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
@@ -256,6 +267,29 @@ describe('LecturersService', () => {
       jest.spyOn(service as any, 'getScheduleStudents').mockResolvedValue(students);
       return { tx, context, session, events };
     }
+
+    it('records manual attendance without closing the session or marking others absent', async () => {
+      const { tx, session, context } = fixture();
+      session.closesAt = new Date(Date.now() + 60000);
+      await service.saveAttendanceSession(12, {}, {
+        keepOpen: true,
+        records: [{ studentId: 1, status: 'OK', expectedUpdatedAt: null }],
+      });
+      expect(tx.attendanceRecord.upsert).toHaveBeenCalledTimes(1);
+      expect(tx.attendanceRecord.createMany).not.toHaveBeenCalled();
+      expect(tx.attendanceSession.update).not.toHaveBeenCalled();
+      expect(context.lecturerPrisma.lecturerNotification.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects manual check-in after the deadline even before finalization', async () => {
+      const { tx, session } = fixture();
+      session.closesAt = new Date(Date.now() - 1000);
+      await expect(service.saveAttendanceSession(12, {}, {
+        keepOpen: true,
+        records: [{ studentId: 1, status: 'OK', expectedUpdatedAt: null }],
+      })).rejects.toThrow('Phiên đã đóng');
+      expect(tx.attendanceRecord.upsert).not.toHaveBeenCalled();
+    });
 
     it('validates the whole batch before writing any valid earlier row', async () => {
       const { tx } = fixture();

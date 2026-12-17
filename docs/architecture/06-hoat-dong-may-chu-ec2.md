@@ -11,7 +11,7 @@ flowchart TD
   C -->|Có| D["Trả lại kết quả đã lưu"]
   C -->|Chưa| E{"Phiên còn mở?"}
   E -->|Không| F["Từ chối yêu cầu mới"]
-  E -->|Có| G["Xét BLE, GPS và xác minh mặt"]
+  E -->|Có| G["Kiểm tra xác minh mặt và ghi chú trạng thái BLE, GPS"]
   G --> H["Bắt đầu giao dịch và khóa phiên"]
   H --> I{"Đọc lại phiên và bản ghi"}
   I -->|Đã đóng| F

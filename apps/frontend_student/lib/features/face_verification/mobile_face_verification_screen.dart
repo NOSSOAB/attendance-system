@@ -439,7 +439,6 @@ class _MobileFaceVerificationScreenState
           _showProgress = false;
           _message = 'Xác thực thành công';
         });
-        await Future<void>.delayed(const Duration(milliseconds: 950));
         if (mounted && !_closed && !_suspended && _completedResult != null) {
           Navigator.of(context).pop(_completedResult);
         }
